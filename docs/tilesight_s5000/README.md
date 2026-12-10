@@ -23,6 +23,11 @@ TileSight + S5000 参数/公式
 
 运行时数据只用于独立比较和验证，不回填或暗中修改预测结果。需要校准的参数必须记录适用算子、dtype、线程配置、来源、开关和留出验证。
 
+## 采样算子 CPU 分析
+
+[TopK、TopP 和 TopKTopP 接入说明](musa_sampling.md)提供 MP31 默认 dispatch、
+CPU 波次分析和冻结用例复现方式。
+
 ## 2. 当前目录结构
 
 ```text
