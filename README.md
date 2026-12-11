@@ -11,6 +11,8 @@
 
 ---
 
+在 CPU 上分析 TileLang-MUSA kernel，见[通用 S5000 TileSight 前端](docs/tilesight_s5000/unified_s5000.md)。
+
 ## 一、项目结构
 
 ```

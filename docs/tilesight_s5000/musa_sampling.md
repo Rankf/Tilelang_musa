@@ -4,6 +4,8 @@
 和 TopKTopP mask kernel。输入是连续 `[B, V]` 的 shape、dtype，以及
 已知时按行相同的 `k` 和 `p`。执行分析和回放均在 CPU 上完成。
 
+需要从 TileLang-MUSA PrimFunc 分析其他 kernel 时，使用[通用 S5000 CPU 前端](unified_s5000.md)。
+
 ## 从 shape 解析执行路径
 
 | 路径 | 从 dispatch 推导的量 |
@@ -20,9 +22,9 @@ TopK 在 MP31 使用 scalar I/O，slots 仍按源码的 16 字节槽位容量计
 ## 运行
 
 从本仓库根目录运行。准备一个独立的
-[Rankf/TileSight checkout](https://github.com/Rankf/TileSight/tree/6e8db90ff51e344d97273f318bbecc47f49f6235)，
-固定到 `6e8db90ff51e344d97273f318bbecc47f49f6235`，安装 Python 依赖
-`numpy` 和 `scipy`。入口核对源码提交，并复用本仓库自带的
+[Rankf/TileSight checkout](https://github.com/Rankf/TileSight/tree/37a57b4315ae56169097459589340bd9a6b8652d)，
+固定到 `37a57b4315ae56169097459589340bd9a6b8652d`，安装 Python 依赖
+`numpy` 和 `scipy`。采样入口也兼容旧提交 `6e8db90ff51e344d97273f318bbecc47f49f6235`。入口核对源码提交，并复用本仓库自带的
 `DeepStack-ae/src/deepstack/mosaic/arch/s5000.py`。
 
 ```bash
@@ -71,7 +73,7 @@ python -m scripts.analyze_musa_sampling topk_topp \
 
 校准预测使用 `full_wave_costs` 重算拟合时的分析基线，再加上按整个 launch
 定义的阶段残差，同时报告调用方选定尾波策略下的 I/O 时间。
-参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/TileSight/blob/6e8db90/examples/sampling.md)。
+参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/TileSight/blob/37a57b4315ae56169097459589340bd9a6b8652d/examples/sampling.md)。
 
 ## CPU 验证与覆盖范围
 

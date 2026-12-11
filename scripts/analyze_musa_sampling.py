@@ -6,7 +6,6 @@ import argparse
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
 from typing import Any
 
@@ -20,43 +19,10 @@ from scripts.sampling_dispatch import (
     resolve_sampling,
 )
 
+from scripts.tilesight_checkout import bind_tilesight
+
 REPO = Path(__file__).resolve().parents[1]
-TILESIGHT_COMMIT = "6e8db90ff51e344d97273f318bbecc47f49f6235"
 CALIBRATION_TAIL_POLICY = "full_wave_costs"
-
-
-def _bind_tilesight(root: Path) -> None:
-    root = root.resolve()
-    package = root / "tilesight"
-    if not (package / "modeling" / "program" / "sampling_s5000.py").is_file():
-        raise ValueError(
-            "--tilesight-root must point to the pinned Rankf/TileSight checkout"
-        )
-    try:
-        revision = subprocess.check_output(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            text=True,
-            stderr=subprocess.PIPE,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise ValueError("Cannot verify the TileSight checkout with Git") from error
-    if revision != TILESIGHT_COMMIT:
-        raise ValueError(
-            f"Expected Rankf/TileSight {TILESIGHT_COMMIT}, found {revision}"
-        )
-    status = subprocess.run(
-        ["git", "-C", str(root), "diff", "--quiet", "HEAD", "--", "tilesight"],
-        check=False,
-    )
-    if status.returncode != 0:
-        raise ValueError("The pinned TileSight source must be clean")
-    loaded = sys.modules.get("tilesight")
-    if loaded is not None and Path(loaded.__file__).resolve().parent != package:
-        raise ValueError(
-            "Run sampling analysis in a process without the bundled legacy TileSight"
-        )
-    if loaded is None:
-        sys.path[:0] = [str(root), str(REPO / "DeepStack-ae" / "src")]
 
 
 def _validate_call(dispatch: SamplingDispatch, k: int | None, p: float | None) -> None:
@@ -127,7 +93,10 @@ def analyze_sampling_call(
     """Price logical I/O and scheduling, adding a calibrated residual when bound."""
     _validate_call(dispatch, k, p)
     scenario = None if activity is None else _activity_for(activity, dispatch, k, p)
-    _bind_tilesight(tilesight_root)
+    revision = bind_tilesight(tilesight_root, sampling=True)
+    deepstack = str(REPO / "DeepStack-ae" / "src")
+    if deepstack not in sys.path:
+        sys.path.insert(1, deepstack)
 
     from deepstack.mosaic.arch.s5000 import S5000
     import tilesight as ts
@@ -154,7 +123,7 @@ def analyze_sampling_call(
     report = {
         "architecture": ARCHITECTURE,
         "kernel_source_commit": KERNEL_SOURCE_COMMIT,
-        "tilesight_commit": TILESIGHT_COMMIT,
+        "tilesight_commit": revision,
         "workload": dispatch.workload_arguments(),
         "kernel": dispatch.kernel,
         "kernel_config": dispatch.kernel_config,
