@@ -64,9 +64,9 @@ for profile in (compiled, tir_only):
 | Memory and cache | 80 GiB DDR, 60 MiB L2, up to 192 KiB configurable shared memory per MP | Vendor S5000 specifications and MP31 configuration |
 | Register file | 131,072 physical 32-bit registers/MP, 122,880 effective Temp registers for occupancy | Physical hardware profile and driver occupancy audit |
 | FP32 vector | 23.04 TFLOP/s nominal, 26.88 TFLOP/s at active clock | 128 lanes/MP × FMA × chip clock |
-| FP64 vector | Native scalar instructions verified. Throughput unqualified | MCC MP31 disassembly and vendor documentation |
+| FP64 vector | 12.306 TFLOP/s in the active profile only | Card 6 FP64_DFMA measurement below |
 | SFU | 0.720 / 0.840 trillion modeled SFU operations/s at nominal / active clocks | Eight units per MP in the S5000 architecture profile |
-| FP16 MMA | 184.32 / 215.04 TFLOP/s nominal / active peak and 153.4 TFLOP/s sustained | MP31 MMA geometry and archived P8 probe |
+| FP16 MMA | 184.32 / 215.04 TFLOP/s historical nominal / active service and 153.4 TFLOP/s sustained | MP31 MMA geometry and archived efficiency |
 | INT8 and FP8 MMA | 368.64 / 430.08 TOP/s or TFLOP/s nominal / active peak | Profile assumes twice the FP16 issue rate for these modes |
 | DDR | 1,600 GB/s peak and 1,401.6 GB/s modeled sustained | S5000 profile and archived bandwidth efficiency of 87.6% |
 | L2 | 7,168 GB/s peak and 2,451.456 GB/s modeled sustained | Archived L2 efficiency of 34.2% |
@@ -74,37 +74,57 @@ for profile in (compiled, tir_only):
 
 For a CTA with `T` threads and `R` Temp registers per thread, set `W = ceil(T/32)` and `A = round_up(32R, 128)`. Let `B` be total static plus dynamic shared bytes rounded up to a 256-byte allocation. The hardware cap is `min(16, floor(64/W), floor(4 × floor(30720/A)/W), floor(196608/B))`. A zero-sized allocation contributes no register or shared cap. TileSight applies its additional program-storage constraints. The hardware rule exactly matched **190/192 valid driver queries (98.96%)** among 200 MCC captures. Eight captures lacked a successful query.
 
-### FP64 probe disposition
+### Card 6 qualification, 2026-12-13
 
-On 2026-12-11, read-only checks of physical cards **6** (`0000:ca:00.0`) and **7** (`0000:da:00.0`) on the host with driver `3.3.5-server` showed 0% compute load, 0 MiB used and no compute processes. Both cards were assigned to an active container with both device mappings. Card 7 also had a dedicated active CI container, and the host agent held both render nodes open. Neither card qualified for exclusive use. No GPU container or benchmark was launched, so there is no throughput receipt. The qualified profile omits `fp64_cuda_core_flops`. The archived Task 8 research runner has an opt-in FP32/2 sensitivity profile with 189 fixed cases and 132 shapes. That assumption is not a measurement.
+The active profile uses the measured FP64 rate. The nominal profile has no
+qualified FP64 rate. Switching back to nominal clears the measured value.
+The archived run used S5000 card 6, driver 3.3.5-server and MCC 5.2.
+
+Each of 960 blocks had 256 threads and eight independent double accumulators.
+For each accumulator, repeat `a = fma(a, 0.99991, 0.00013)` 512 times
+without outer unrolling and write all results. Each FMA counts twice.
+The late MCC listing and the ELF block boundaries agree on eight DFMA
+instructions and a back edge per iteration. The bundled objdump did not
+independently decode the MP31 mnemonics. Seven four-launch MUSA event times
+in microseconds were 654.280007, 654.399991, 654.519975, 654.599965,
+654.240012, 654.440045 and 649.800003. The rate is
+`960 * 256 * 8 * 512 * 2 * 4 / (654.399991e-6)`, rounded to 12.306e12.
+Unroll factors 8 and 16 added moves and yielded 8.80 and 10.38 TFLOP/s.
+
+The independent 8192-cubed FP16 matrix multiply took 2556.61 microseconds
+with the second operand transposed and 2550.56 microseconds without
+transposition. Both results passed the constant-input check. A repeated
+64-cubed FP16 SQMMA with FP32 accumulation yielded 413.30 TFLOP/s.
+These results rule out the legacy 215.04 TFLOP/s as a physical ceiling.
 
 See the [Moore Threads S5000 specifications](https://en.mthreads.com/product/S5000).
 
-## Verification and progression
+## Verification and calibration
 
-Task 9 promotes Step 8.4 by explicit approval. The prior audit showed important trade-offs on the common 187 cases. Pool GM APE rose from 9.64% to 9.94% and reduction GM APE from 11.06% to 13.58%, even as the overall LOFO and both unseen-shape fits improved.
+Version 9.3 separates scheduled work from additional latency at low occupancy.
+For a tensor schedule, async copies leave an L2 service floor. When tensor or
+SFU work dominates, only memory service remaining after serialization and
+async compute overlap contributes to the extra latency factor. Scalar-dominant
+work retains its prior exposure.
 
-| Milestone | Fixed N | Fixed unfitted MAPE | Fixed strict LOFO MAPE | Fixed global MAPE | Shapes N | Shape unfitted MAPE | Held-out family MAPE | Shape global MAPE |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Old S5000 unified baseline, supplied reference | — | 46.69% | — | — | — | — | — | — |
-| Task 1 TIR + MCC | 113 | 34.86% | — | — | — | — | — | — |
-| Task 3 | 180 | 42.16% | 36.53% | 31.57% | 124 | 50.92% | 32.61% | 26.62% |
-| Task 6 A+B+C | 180 | 38.68% | 24.25% | 22.98% | 124 | 46.37% | 25.19% | 24.55% |
-| Task 7 full-cohort audit | 187 | 39.53% | 25.81% | 23.67% | 129 | 47.09% | 27.35% | 25.12% |
-| Task 9 Step 8.4 | 187 | 39.29% | 23.74% | 21.91% | 129 | 46.16% | 25.56% | 23.79% |
+The seven defaults were fitted to 187 fixed cases. Card 6 FP64 adds two fixed
+cases and three shapes with matching launch geometry. Across the original
+316 cases, all stage features match and relative prediction changes are at
+most 1e-12. No shape timings entered training. Strict leave-one-family-out
+(LOFO) uses 16 separate fits, each excluding the evaluated family from the
+corresponding fixed cohort. The default column always uses the frozen 187-case
+fit, including when evaluating the expanded cohort.
 
-Earlier milestones cover different cohorts. Task 7 and Task 9 share the same fixed and shape IDs. The supplied official NVIDIA H200 reference is 155/206 within ±30% (75.24%) and 37.72% MARE on its own suite.
+| Cohort | Comparable | Strict LOFO <20% | LOFO GM APE | Equal-family GM | LOFO MAPE | Default <20% | Default GM APE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Common fixed | 187/205 | 130/187 | 9.53% | 14.88% | 20.18% | 135/187 | 8.32% |
+| Common shapes | 129/171 | 90/129 | 12.01% | 16.65% | 21.21% | 93/129 | 11.39% |
+| Expanded fixed | 189/205 | 132/189 | 9.60% | 14.94% | 20.24% | 136/189 | 8.38% |
+| Expanded shapes | 132/171 | 92/132 | 11.99% | 16.33% | 21.36% | 94/132 | 11.60% |
 
-| Task 9 scope | N | GM APE | Equal-family GM | Median APE | MAPE | <20% | <30% | Max APE |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Fixed unfitted | 187 | 31.90% | 39.49% | 29.65% | 39.29% | 20.86% | 50.80% | 117.35% |
-| Fixed strict LOFO | 187 | 9.98% | 17.14% | 8.93% | 23.74% | 67.38% | 77.01% | 349.53% |
-| Fixed production global (in sample) | 187 | 9.34% | 16.09% | 8.49% | 21.91% | 69.52% | 78.61% | 277.83% |
-| New shape unfitted | 129 | 39.13% | 43.03% | 37.07% | 46.16% | 6.20% | 34.11% | 96.23% |
-| New shape family held out | 129 | 12.78% | 17.58% | 13.72% | 25.56% | 67.44% | 74.42% | 336.70% |
-| New shape production global | 129 | 11.78% | 17.14% | 10.95% | 23.79% | 69.77% | 78.29% | 267.08% |
-
-The CPU-only replay visited all 205 fixed cases and 171 shape receipts with an empty MCC cache. The 16 LOFO fits excluded the test family from training. Global deployment was fitted on fixed timings only. No shape timings entered any fit. Geometry matching gates inclusion in the primary shape scores.
+The fixed cohort retains its historical launch-geometry exceptions. All
+shapes and both additional fixed cases require matching geometry. The
+expanded replay excluded 16 fixed cases and 39 shapes.
 
 | Replay diagnostic | Fixed | Shapes |
 |---|---:|---:|
@@ -112,47 +132,15 @@ The CPU-only replay visited all 205 fixed cases and 171 shape receipts with an e
 | `INCOMPATIBLE_BUILD` | 0 | 6 |
 | `MULTI_KERNEL_OP` | 4 | 4 |
 | `PRIMFUNC_EXTRACT_UNSUPPORTED` | 1 | 0 |
-| `TILESIGHT_UNSUPPORTEDERROR` | 2 | 3 |
 | `TRANSLATE_REFUSAL:INDEX_UNSUPPORTED` | 0 | 2 |
 | `TRANSLATE_REFUSAL:OPERATION_UNSUPPORTED` | 1 | 1 |
 | `TRANSLATE_REFUSAL:STATEMENT_UNSUPPORTED` | 2 | 2 |
 | `TRANSLATE_REFUSAL:UNBOUND_SYMBOL` | 8 | 11 |
-| `ok` | 187 | 129 |
+| `ok` | 189 | 132 |
 
-### Strict LOFO by family
-
-| Family | N | GM APE |
-|---|---:|---:|
-| attention | 8 | 45.71% |
-| convolution | 8 | 26.64% |
-| elementwise | 82 | 4.80% |
-| gemm | 9 | 25.40% |
-| linear_attention | 6 | 34.49% |
-| mamba | 7 | 22.66% |
-| moe | 4 | 29.01% |
-| norm | 15 | 6.36% |
-| pool | 13 | 9.94% |
-| quantization | 9 | 31.39% |
-| reduction | 13 | 13.58% |
-| rope | 3 | 43.61% |
-| sampling | 4 | 43.70% |
-| sequence_modeling | 2 | 10.87% |
-| transform | 1 | 11.64% |
-| unknown | 3 | 2.54% |
-
-### Frozen chip constants and 16-fold stability
-
-| Constant | Production value | Fold mean ± SD | Bounds | Fold hits, lower / upper |
-|---|---:|---:|---|---:|
-| `kernel_launch_us` | 9.20082 | 8.95910 ± 0.75828 | [0.0, 10.0] | 0 / 2 |
-| `ddr_rw_util_scale` | 0.89747 | 0.89703 ± 0.01059 | [0.15, 1.0] | 0 / 0 |
-| `compute_util_scale` | 0.68376 | 0.68165 ± 0.01638 | [0.15, 1.0] | 0 / 0 |
-| `barrier_sync_us_per_wave_site` | 0.15000 | 0.15000 ± 0.00000 | [0.0, 0.15] | 0 / 16 |
-| `local_spill_l2_multiplier` | 2.09173 | 2.18337 ± 0.34820 | [0.0, 4.0] | 0 / 0 |
-| `low_occupancy_latency_factor` | 2.33216 | 2.34970 ± 0.20060 | [0.0, 3.0] | 0 / 1 |
-| `cta_dispatch_ns` | 30.66179 | 30.69578 ± 2.27406 | [0.0, 250.0] | 0 / 0 |
-
-A bound hit is within 0.1% of the allowed interval. Spill pricing came off its upper bound. Additional barrier cost still hits its upper bound in all 16 folds.
+The [chip model](../tilesight/tilelang/s5000_chip.py) defines the seven
+production constants at full precision. Refitting to 189 fixed cases gives
+8.04% in-sample GM APE. This experimental fit is excluded from deployment.
 
 ### Limits and test results
 

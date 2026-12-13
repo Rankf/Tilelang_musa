@@ -40,14 +40,13 @@ class S5000(Arch):
         self.fp16_tensor_flops = chip_cycles * self.tensor_core_flops
         self.int8_tensor_flops = self.fp8_tensor_flops = 2 * self.fp16_tensor_flops
         self.fp32_cuda_core_flops = chip_cycles * self.fp32_cores_per_sm * 2
-        # Native FP64 is supported by MP31, but the scalar issue rate remains
-        # unqualified. See the FP64 probe outcome in the S5000 frontend guide.
         # Use the FP32 vector rate for scalar half work in the absence of an
         # independent packed-half peak supported by the frontend's accounting.
         self.fp16_cuda_core_flops = self.fp32_cuda_core_flops
         self.sfu_flops = chip_cycles * self.sfu_cores_per_sm
 
     def set_to_spec(self):
+        self.fp64_cuda_core_flops = None  # No nominal-clock measurement.
         self._compute_at(1.5e9)
         self.ddr_bandwidth = 1600e9
         self.l2_bandwidth = 7168e9
@@ -57,12 +56,17 @@ class S5000(Arch):
 
     def set_to_microbench(self):
         self.set_to_spec()
+        # Card 6, MP31, 2026-12-13. Eight independent FP64_DFMA chains.
+        # 960 * 256 * 512 * 8 * 2 FLOPs / (654.399991 us / 4).
+        # See docs/s5000_unified_frontend.md for the event samples.
+        self.fp64_cuda_core_flops = 12.306e12
         self._compute_at(1.75e9)  # Measured S5000 MCU active core clock.
         self.ddr_max_util = 0.876
         self.l2_max_util = 0.342
         self.l1_max_util = 0.95
-        # 153.4 TFLOP/s measured (P8). Normalize to the active-clock peak so
-        # adopting the MCU clock does not also increase measured throughput.
+        # 215.04 TFLOP/s is the historical active FP16 model service rate.
+        # Keep the archived 153.4 TFLOP/s sustained normalization. Card 6
+        # matrix measurements exceed 215.04 TFLOP/s.
         self.compute_max_util = 153.4e12 / self.fp16_tensor_flops
         return self
 

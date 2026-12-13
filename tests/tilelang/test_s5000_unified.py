@@ -722,3 +722,53 @@ def test_private_traffic_single_loop_requires_correspondence():
     helper = LoopComponentFacts(1, {"memory": 1}, 0, private_bytes=16, latch_expected_iterations=3)
     facts = CompilerFacts(8, 0, total_bb_count=1, loop_component_count=1, loop_components=(helper,))
     assert private_traffic(facts, launch, (), {}) == (0, 48, 0)
+
+
+def test_s5000_async_tensor_exposure_respects_l2_and_partial_overlap():
+    from tilesight.tilelang.s5000_chip import S5000InnerWork, tensor_exposure
+
+    work = S5000InnerWork(6, 2, 10, 4, 3, 1, 0.5, 2)
+    updated = tensor_exposure(work, asynchronous=True, scalar_dominant=False)
+    assert updated.body_us == 10
+    assert updated.underfill == pytest.approx(0.3)
+    assert updated.barrier_wave_sites == 3
+    assert updated.local_l2_us == 1
+    assert updated.ctas_per_active_mp == 2
+
+
+def test_s5000_tensor_exposure_charges_only_unscheduled_latency():
+    from tilesight.tilelang.s5000_chip import S5000InnerWork, tensor_exposure
+
+    work = S5000InnerWork(12, 8, 6, 5, 0, 0, 0.75, 2)
+    sync = tensor_exposure(work, asynchronous=False, scalar_dominant=False)
+    assert sync.underfill == pytest.approx(0.75 * (8 - 4) / 12)
+    assert tensor_exposure(work, asynchronous=True, scalar_dominant=False).underfill == 0
+    assert tensor_exposure(work, asynchronous=True, scalar_dominant=True) == work
+
+
+def test_s5000_tensor_exposure_clamps_fraction_and_preserves_empty_body():
+    from dataclasses import replace
+    from tilesight.tilelang.s5000_chip import S5000InnerWork, tensor_exposure
+
+    work = S5000InnerWork(5, 10, 4, 1, 0, 0, 0.25, 2)
+    assert tensor_exposure(work, asynchronous=True, scalar_dominant=False) == work
+    empty = replace(work, body_us=0, ddr_us=0, l2_us=0, compute_us=0)
+    assert tensor_exposure(empty, asynchronous=False, scalar_dominant=False) == empty
+
+
+def test_s5000_fp64_rate_is_scoped_to_the_measured_profile():
+    arch = S5000()
+    assert arch.fp64_cuda_core_flops is None
+    work = 960 * 256 * 512 * 8 * 2
+    assert arch.set_to_microbench().fp64_cuda_core_flops == pytest.approx(
+        work / (654.399991e-6 / 4), rel=5e-5)
+    assert arch.set_to_spec().fp64_cuda_core_flops is None
+
+
+def test_s5000_fp64_service_resolution():
+    from tilesight.modeling.ops.throughput import ThroughputRequest, resolve_throughput
+
+    request = ThroughputRequest(engine="cuda", dtype="fp64", op_class="fma")
+    arch = S5000()
+    assert not resolve_throughput(arch, request).supported
+    assert resolve_throughput(arch.set_to_microbench(), request).require() == 12.306e12
