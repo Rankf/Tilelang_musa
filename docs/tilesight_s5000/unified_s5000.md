@@ -2,17 +2,21 @@
 
 通用入口从 TileLang-MUSA 的 `PrimFunc` 降级得到编译计划，并通过外部 TileSight 的 S5000 模型估算时延与瓶颈。只要前端支持相应的 TIR 和 shape，即可分析任意 kernel。默认使用离线 MCC 获取寄存器、共享内存等编译信息，`--no-mcc` 只使用 TIR 和 launch 信息。CPU 分析无需启动 GPU kernel。
 
-[采样入口](musa_sampling.md)覆盖默认 TopK、TopP 和 TopKTopP 路径，从 shape、dtype 和已知阈值推导 dispatch，无需 TIR 降级。两个入口使用同一外部提交，采样入口继续使用原有 DeepStack S5000 架构注入。
+[采样入口](musa_sampling.md)覆盖默认 TopK、TopP 和 TopKTopP 路径，从 shape、dtype 和已知阈值推导 dispatch，无需 TIR 降级。两个入口推荐使用同一外部提交。采样入口继续使用原有 DeepStack S5000 架构注入。
 
-归档验证中，187/205 个可建模固定用例的严格留族验证几何平均绝对百分比误差为 9.98%，中位数为 8.93%，77.0% 的用例误差低于 30%。129 个未见 shape 使用全局固定集拟合参数时，几何平均误差为 11.78%，78.3% 的用例误差低于 30%。新 shape 实测未参与参数拟合。这些是上游模型的归档统计。
+通用入口固定到 9.3 版。异步流水线保留 L2 服务下限，仅对调度串行段和计算重叠后仍暴露的访存时间计入额外张量延迟。活跃配置采用卡 6 实测 FP64 吞吐 **12.306 TFLOP/s**（四次启动的中位时间为 654.399991 µs）。标称配置不提供 FP64 吞吐。215.04 TFLOP/s 是历史 FP16 模型服务值。
+
+归档回放中，固定集可比 **189/205**，新 shape 可比 **132/171**。新增的两条固定用例和三条 shape 均通过启动几何核对。严格留族验证中，固定集有 132/189 的绝对百分比误差低于 20%，几何平均误差为 9.60%。新 shape 分别为 92/132 和 11.99%。
+
+默认预测沿用 187 条固定用例拟合的七个参数，固定集命中 136/189，几何平均误差为 8.38%。新 shape 命中 94/132，几何平均误差为 11.60%。新 shape 实测时间未参与拟合。详见 [TileSight 的测量和校准说明](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md)。
 
 ## 准备 checkout
 
-从 Tilelang_musa 仓库根目录运行以下命令。需要 Git、NumPy（`numpy`）、SciPy（`scipy`）及带 MUSA SDK 的 TileLang-MUSA Python 环境。独立检出 [Rankf/TileSight 的固定提交](https://github.com/Rankf/TileSight/tree/37a57b4315ae56169097459589340bd9a6b8652d)，并保留 Git 元数据。
+从 Tilelang_musa 仓库根目录运行以下命令。需要 Git、NumPy（`numpy`）、SciPy（`scipy`）及带 MUSA SDK 的 TileLang-MUSA Python 环境。独立检出 [Rankf/TileSight 的固定提交](https://github.com/Rankf/TileSight/tree/9739de616aef2b4a9f93851195ae6b128492bf07)，并保留 Git 元数据。
 
 ```bash
 git clone https://github.com/Rankf/TileSight.git ../TileSight
-git -C ../TileSight checkout --detach 37a57b4315ae56169097459589340bd9a6b8652d
+git -C ../TileSight checkout --detach 9739de616aef2b4a9f93851195ae6b128492bf07
 export MUSA_TILESIGHT_ROOT="$(realpath ../TileSight)"
 ```
 

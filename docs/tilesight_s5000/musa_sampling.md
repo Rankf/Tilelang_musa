@@ -22,9 +22,9 @@ TopK 在 MP31 使用 scalar I/O，slots 仍按源码的 16 字节槽位容量计
 ## 运行
 
 从本仓库根目录运行。准备一个独立的
-[Rankf/TileSight checkout](https://github.com/Rankf/TileSight/tree/37a57b4315ae56169097459589340bd9a6b8652d)，
-固定到 `37a57b4315ae56169097459589340bd9a6b8652d`，安装 Python 依赖
-`numpy` 和 `scipy`。采样入口也兼容旧提交 `6e8db90ff51e344d97273f318bbecc47f49f6235`。入口核对源码提交，并复用本仓库自带的
+[Rankf/TileSight checkout](https://github.com/Rankf/TileSight/tree/9739de616aef2b4a9f93851195ae6b128492bf07)，
+固定到 `9739de616aef2b4a9f93851195ae6b128492bf07`，安装 Python 依赖
+`numpy` 和 `scipy`。采样入口也兼容原通用提交 `37a57b4315ae56169097459589340bd9a6b8652d` 和旧采样提交 `6e8db90ff51e344d97273f318bbecc47f49f6235`。入口核对源码提交，并复用本仓库自带的
 `DeepStack-ae/src/deepstack/mosaic/arch/s5000.py`。
 
 ```bash
@@ -73,7 +73,7 @@ python -m scripts.analyze_musa_sampling topk_topp \
 
 校准预测使用 `full_wave_costs` 重算拟合时的分析基线，再加上按整个 launch
 定义的阶段残差，同时报告调用方选定尾波策略下的 I/O 时间。
-参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/TileSight/blob/37a57b4315ae56169097459589340bd9a6b8652d/examples/sampling.md)。
+参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/examples/sampling.md)。
 
 ## CPU 验证与覆盖范围
 

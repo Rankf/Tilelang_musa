@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from scripts import tilesight_checkout
 from scripts.tilesight_checkout import TILESIGHT_COMMIT
 
 
@@ -221,6 +223,26 @@ assert sys.modules["tilesight"] is tilesight
                       "commit", "-qm", "unverified test checkout")):
             subprocess.run([*git, *args], check=True, capture_output=True)
         return root
+
+    def test_checkout_revision_policy(self):
+        root = self.folder.resolve()
+        for source in ("tilelang/api.py", "modeling/program/sampling.py"):
+            path = root / "tilesight" / source
+            path.parent.mkdir(parents=True)
+            path.touch()
+        self.assertEqual(TILESIGHT_COMMIT, "9739de616aef2b4a9f93851195ae6b128492bf07")
+        with patch.object(sys, "path", sys.path.copy()), patch.object(tilesight_checkout, "_bound_checkout", None):
+            for revision in (TILESIGHT_COMMIT, "37a57b4315ae56169097459589340bd9a6b8652d",
+                             "6e8db90ff51e344d97273f318bbecc47f49f6235", "0" * 40):
+                for sampling in (False, True):
+                    with self.subTest(revision=revision, sampling=sampling), patch.object(
+                        subprocess, "check_output", side_effect=[f"{root}\n{revision}\n", ""]
+                    ):
+                        if revision == TILESIGHT_COMMIT or (sampling and revision != "0" * 40):
+                            self.assertEqual(tilesight_checkout.bind_tilesight(root, sampling=sampling), revision)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "Expected Rankf/TileSight"):
+                                tilesight_checkout.bind_tilesight(root, sampling=sampling)
 
     def test_wrong_commit_is_an_error(self):
         payload = self.cli("missing.py:kernel", "--tilesight-root", str(self.fake_checkout()), root=False, code=2)

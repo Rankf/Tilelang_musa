@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 
-TILESIGHT_COMMIT = "37a57b4315ae56169097459589340bd9a6b8652d"
+TILESIGHT_COMMIT = "9739de616aef2b4a9f93851195ae6b128492bf07"
+PREVIOUS_UNIFIED_COMMIT = "37a57b4315ae56169097459589340bd9a6b8652d"
 SAMPLING_LEGACY_COMMIT = "6e8db90ff51e344d97273f318bbecc47f49f6235"
 _bound_checkout: tuple[Path, str] | None = None
 
@@ -19,7 +20,9 @@ def bind_tilesight(root: str | Path, *, sampling: bool = False) -> str:
     root = Path(root).expanduser().resolve()
     package = root / "tilesight"
     required = "modeling/program/sampling.py" if sampling else "tilelang/api.py"
-    allowed = (SAMPLING_LEGACY_COMMIT, TILESIGHT_COMMIT) if sampling else (TILESIGHT_COMMIT,)
+    allowed = (TILESIGHT_COMMIT,)
+    if sampling:
+        allowed += (PREVIOUS_UNIFIED_COMMIT, SAMPLING_LEGACY_COMMIT)
     if not (package / required).is_file():
         raise ValueError("--tilesight-root must point to the pinned Rankf/TileSight checkout")
     git = ["git", "--no-optional-locks", "-C", str(root)]
