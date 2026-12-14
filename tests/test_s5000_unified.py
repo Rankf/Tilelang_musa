@@ -50,16 +50,13 @@ class UnifiedEntryTests(unittest.TestCase):
         self.source.write_text(KERNELS, encoding="utf-8")
         self.output = self.folder / "report.json"
         self.env = os.environ.copy()
-        self.root = self.env.pop("MUSA_TILESIGHT_ROOT", None)
-    def require_checkout(self):
-        if not self.root:
-            self.skipTest("Set MUSA_TILESIGHT_ROOT to the pinned checkout")
+        self.env.pop("MUSA_TILESIGHT_ROOT", None)
+        self.root = str(REPO / "TileSight")
 
     def invoke(self, entry, *options, root=True):
         args = [sys.executable, "-m", "scripts.analyze_s5000_unified", entry,
                 "--output", str(self.output)]
         if root:
-            self.require_checkout()
             args.extend(("--tilesight-root", self.root))
         return subprocess.run([*args, *options], cwd=REPO, env=self.env,
                               capture_output=True, text=True, check=False)
@@ -105,7 +102,6 @@ class UnifiedEntryTests(unittest.TestCase):
         self.assertIn("mma", payload["launch"]["mechanisms"])
 
     def test_gemm_tir_only_via_environment_with_legacy_on_import_path(self):
-        self.require_checkout()
         self.env["MUSA_TILESIGHT_ROOT"] = self.root
         self.env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(LEGACY), self.env.get("PYTHONPATH")]))
         self.assert_complete(self.cli(f"{self.source}:gemm", "--no-mcc", root=False), False)
@@ -116,10 +112,18 @@ class UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(payload["refusal"]["code"], "TARGET_ARCH_MISMATCH")
         self.assertEqual(payload["tilesight_commit"], TILESIGHT_COMMIT)
 
-    def test_missing_checkout_is_an_error(self):
-        payload = self.cli(f"{self.source}:gemm", root=False, code=2)
-        self.assertEqual(payload["status"], "failed")
-        self.assertIn("MUSA_TILESIGHT_ROOT", payload["error"]["message"])
+    def test_bundled_checkout_is_the_default(self):
+        self.assert_complete(self.cli(f"{self.source}:build_add", "--no-mcc", root=False), False)
+
+    def test_bundled_package_integrity(self):
+        top = REPO.resolve()
+        with patch.object(subprocess, "check_output", side_effect=[f"{top}\n{'0'*40}\n", ""]):
+            with self.assertRaisesRegex(ValueError, "pinned source tree"):
+                tilesight_checkout.bind_tilesight(self.root)
+        with patch.object(subprocess, "check_output", side_effect=[
+                f"{top}\n{tilesight_checkout.PACKAGE_TREE}\n", " M TileSight/tilesight/__init__.py"]):
+            with self.assertRaisesRegex(ValueError, "clean"):
+                tilesight_checkout.bind_tilesight(self.root)
 
     def test_bad_entry_is_an_error(self):
         payload = self.cli("missing_separator", root=False, code=2)
@@ -131,7 +135,6 @@ class UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(payload["refusal"]["code"], "ENTRY_SYMBOL_NOT_FOUND")
 
     def test_python_helper_can_profile_a_primfunc(self):
-        self.require_checkout()
         command = '''
 import importlib.util, json, sys
 from pathlib import Path
@@ -153,7 +156,6 @@ Path(sys.argv[3]).write_text(json.dumps(report, default=str), encoding="utf-8")
         self.assert_complete(json.loads(self.output.read_text(encoding="utf-8")), False)
 
     def test_loaded_legacy_package_is_preserved(self):
-        self.require_checkout()
         command = '''
 import sys
 from pathlib import Path
@@ -175,7 +177,6 @@ assert sys.modules["tilesight"] is legacy
 
 
     def test_same_path_preload_requires_verified_binding(self):
-        self.require_checkout()
         command = '''
 import sys
 from pathlib import Path
@@ -230,9 +231,9 @@ assert sys.modules["tilesight"] is tilesight
             path = root / "tilesight" / source
             path.parent.mkdir(parents=True)
             path.touch()
-        self.assertEqual(TILESIGHT_COMMIT, "9739de616aef2b4a9f93851195ae6b128492bf07")
+        self.assertEqual(TILESIGHT_COMMIT, "a56c6f3ebf93cd9e199339c22402d47e10c9fbed")
         with patch.object(sys, "path", sys.path.copy()), patch.object(tilesight_checkout, "_bound_checkout", None):
-            for revision in (TILESIGHT_COMMIT, "37a57b4315ae56169097459589340bd9a6b8652d",
+            for revision in (TILESIGHT_COMMIT, "9739de616aef2b4a9f93851195ae6b128492bf07", "37a57b4315ae56169097459589340bd9a6b8652d",
                              "6e8db90ff51e344d97273f318bbecc47f49f6235", "0" * 40):
                 for sampling in (False, True):
                     with self.subTest(revision=revision, sampling=sampling), patch.object(
@@ -241,12 +242,12 @@ assert sys.modules["tilesight"] is tilesight
                         if revision == TILESIGHT_COMMIT or (sampling and revision != "0" * 40):
                             self.assertEqual(tilesight_checkout.bind_tilesight(root, sampling=sampling), revision)
                         else:
-                            with self.assertRaisesRegex(ValueError, "Expected Rankf/TileSight"):
+                            with self.assertRaisesRegex(ValueError, "Expected TileSight"):
                                 tilesight_checkout.bind_tilesight(root, sampling=sampling)
 
     def test_wrong_commit_is_an_error(self):
         payload = self.cli("missing.py:kernel", "--tilesight-root", str(self.fake_checkout()), root=False, code=2)
-        self.assertIn(f"Expected Rankf/TileSight {TILESIGHT_COMMIT}", payload["error"]["message"])
+        self.assertIn(f"Expected TileSight {TILESIGHT_COMMIT}", payload["error"]["message"])
 
     def test_nested_git_root_is_an_error(self):
         payload = self.cli("missing.py:kernel", "--tilesight-root", str(self.fake_checkout(nested=True)),

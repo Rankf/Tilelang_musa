@@ -13,7 +13,7 @@ import sys
 import tempfile
 from typing import Any, Sequence
 
-from scripts.tilesight_checkout import TILESIGHT_COMMIT, bind_tilesight
+from scripts.tilesight_checkout import BUNDLED_ROOT, TILESIGHT_COMMIT, bind_tilesight
 
 
 _ROOT_ENV = "MUSA_TILESIGHT_ROOT"
@@ -40,10 +40,7 @@ class _Report:
 
 def _profile(entry: Any, tilesight_root: str | Path | None, **options: Any) -> _Report:
     source = _entry(entry) if isinstance(entry, str) else None
-    root = tilesight_root or os.environ.get(_ROOT_ENV)
-    if not root:
-        raise ValueError(f"Set --tilesight-root or {_ROOT_ENV} to the pinned TileSight checkout")
-    bind_tilesight(root)
+    bind_tilesight(tilesight_root or os.environ.get(_ROOT_ENV) or BUNDLED_ROOT)
     from tilesight.tilelang import profile_primfunc, profile_source_file
 
     if source is not None:
@@ -109,7 +106,7 @@ def _publish_bundle(report: _Report, destination: Path) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entry", metavar="FILE:FUNCTION")
-    parser.add_argument("--tilesight-root", type=Path, help=f"pinned checkout (default: {_ROOT_ENV})")
+    parser.add_argument("--tilesight-root", type=Path, help=f"override {_ROOT_ENV} and the bundled TileSight directory")
     parser.add_argument("--target", default="mp_31")
     parser.add_argument("--arch", default="S5000")
     parser.add_argument("--arch-profile", default="set_to_microbench")

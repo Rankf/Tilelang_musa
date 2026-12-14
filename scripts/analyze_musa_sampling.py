@@ -19,7 +19,7 @@ from scripts.sampling_dispatch import (
     resolve_sampling,
 )
 
-from scripts.tilesight_checkout import bind_tilesight
+from scripts.tilesight_checkout import BUNDLED_ROOT, bind_tilesight
 
 REPO = Path(__file__).resolve().parents[1]
 CALIBRATION_TAIL_POLICY = "full_wave_costs"
@@ -84,7 +84,7 @@ def _activity_for(
 def analyze_sampling_call(
     dispatch: SamplingDispatch,
     *,
-    tilesight_root: Path,
+    tilesight_root: Path = BUNDLED_ROOT,
     k: int | None = None,
     p: float | None = None,
     activity: dict[str, Any] | None = None,
@@ -176,7 +176,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, required=True)
     parser.add_argument("--vocab", type=int, required=True)
     parser.add_argument("--dtype", choices=DTYPE_BYTES, required=True)
-    parser.add_argument("--tilesight-root", type=Path, required=True)
+    parser.add_argument("--tilesight-root", type=Path, default=BUNDLED_ROOT)
     parser.add_argument("--residency", type=int, default=1, help="Resident CTAs per SM")
     parser.add_argument("--k", type=int, help="Uniform TopK threshold parameter")
     parser.add_argument("--p", type=float, help="Uniform TopP probability threshold")

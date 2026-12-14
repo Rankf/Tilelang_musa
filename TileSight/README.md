@@ -9,8 +9,8 @@ time on the CPU. CUDA and HIP probes measure the target GPU separately.
 Python 3.10+ is required. Modeling examples run on the CPU.
 
 ```bash
-git clone https://github.com/Rankf/TileSight.git
-cd TileSight
+git clone https://github.com/Rankf/Tilelang_musa.git
+cd Tilelang_musa/TileSight
 python -m pip install -e .
 ```
 

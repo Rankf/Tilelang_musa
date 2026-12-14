@@ -1,7 +1,6 @@
 """Regression cases for the MP31 sampling dispatch and its CPU analysis entry point."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -105,13 +104,6 @@ class SamplingDispatchTests(unittest.TestCase):
 
 
 class SamplingAnalysisTests(unittest.TestCase):
-    def setUp(self):
-        self.tilesight_root = os.environ.get("MUSA_SAMPLING_TILESIGHT_ROOT")
-        if not self.tilesight_root:
-            self.skipTest(
-                "Set MUSA_SAMPLING_TILESIGHT_ROOT to the pinned TileSight checkout"
-            )
-
     def run_cli(self, dispatch, extra=()):
         command = [
             sys.executable,
@@ -124,8 +116,6 @@ class SamplingAnalysisTests(unittest.TestCase):
             str(dispatch.vocab),
             "--dtype",
             dispatch.dtype,
-            "--tilesight-root",
-            self.tilesight_root,
             *extra,
         ]
         result = subprocess.run(

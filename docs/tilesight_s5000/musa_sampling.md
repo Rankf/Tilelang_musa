@@ -21,16 +21,11 @@ TopK 在 MP31 使用 scalar I/O，slots 仍按源码的 16 字节槽位容量计
 
 ## 运行
 
-从本仓库根目录运行。准备一个独立的
-[Rankf/TileSight checkout](https://github.com/Rankf/TileSight/tree/9739de616aef2b4a9f93851195ae6b128492bf07)，
-固定到 `9739de616aef2b4a9f93851195ae6b128492bf07`，安装 Python 依赖
-`numpy` 和 `scipy`。采样入口也兼容原通用提交 `37a57b4315ae56169097459589340bd9a6b8652d` 和旧采样提交 `6e8db90ff51e344d97273f318bbecc47f49f6235`。入口核对源码提交，并复用本仓库自带的
-`DeepStack-ae/src/deepstack/mosaic/arch/s5000.py`。
+在本仓库根目录运行。安装 NumPy 和 SciPy，并保留 Git 元数据。采样入口默认加载[内置 TileSight](../../TileSight/)，复用本仓库的 `DeepStack-ae/src/deepstack/mosaic/arch/s5000.py`。
 
 ```bash
 python -m scripts.analyze_musa_sampling topk_topp \
-    --batch 72 --vocab 98304 --dtype float32 \
-    --tilesight-root /path/to/TileSight
+    --batch 72 --vocab 98304 --dtype float32
 ```
 
 报告包含 kernel、配置、`grid`、`block`、每 CTA 逻辑读写量和原生调度结果。
@@ -73,16 +68,15 @@ python -m scripts.analyze_musa_sampling topk_topp \
 
 校准预测使用 `full_wave_costs` 重算拟合时的分析基线，再加上按整个 launch
 定义的阶段残差，同时报告调用方选定尾波策略下的 I/O 时间。
-参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/examples/sampling.md)。
+参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/examples/sampling.md)。
 
 ## CPU 验证与覆盖范围
 
 ```bash
-MUSA_SAMPLING_TILESIGHT_ROOT=/path/to/TileSight \
-    python -m unittest discover -s tests -p test_musa_sampling.py -v
+python -m unittest discover -s tests -p test_musa_sampling.py -v
 ```
 
-PowerShell 中可先设置 `$env:MUSA_SAMPLING_TILESIGHT_ROOT`。测试对比
+测试对比
 [14 个独立留出用例](../../tests/fixtures/sampling/s5000_holdout.json)
 归档的 grid、block 和 kernel 配置，再重算分析基线和预测。14 项均保持
 归档误差低于 20% 的结果。

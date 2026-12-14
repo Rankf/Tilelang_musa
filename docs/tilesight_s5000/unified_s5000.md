@@ -6,11 +6,11 @@
 
 ## 耗时预测公式
 
-通用入口固定使用 [TileSight `9739de6`](https://github.com/Rankf/TileSight/tree/9739de616aef2b4a9f93851195ae6b128492bf07)。默认的 9.3 版先模拟线程块调度，再按资源利用率修正执行时间。**本次调整的是 L2 时间下限和低占用率下额外计入的延迟。七个参数仍由所有算子共享。**
+通用入口默认加载[内置 TileSight](../../TileSight/)，导入版本为 `a56c6f3`。下文保留 9.3 版静态模型的验证数据。默认的 9.3 版先模拟线程块调度，再按资源利用率修正执行时间。**本次调整的是 L2 时间下限和低占用率下额外计入的延迟。七个参数仍由所有算子共享。**
 
 ### 从调度结果计算耗时
 
-下式对应 [`S5000ChipCalibration.predict_us`](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L55-L66)。除派发参数 `j` 使用纳秒外，时间均使用微秒。
+下式对应 [`S5000ChipCalibration.predict_us`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L55-L66)。除派发参数 `j` 使用纳秒外，时间均使用微秒。
 
 ```text
 C = max(CUDA, Tensor, SFU)
@@ -35,13 +35,13 @@ T = a + X × (1 + u × U) + h × H + j × N / 1000
 | `u` | 低占用率下的延迟系数 | 2.3322 | 3.0000 |
 | `j` | 每个线程块的派发开销（ns） | 30.6618 | 28.3809 |
 
-[硬件配置与参数来源](../../README.md#s5000-硬件参数与模型校准)。表中数值保留四位小数。精确值见 [`DEFAULT_CALIBRATION`](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L229-L237)。报告中的 `estimate.predicted_s` 等于 `T × 10⁻⁶`。`estimate.kernel_body_s` 是校准前的调度结果，尚未加入从 MIR 推断的额外局部访存开销。
+[硬件配置与参数来源](../../README.md#s5000-硬件参数与模型校准)。表中数值保留四位小数。精确值见 [`DEFAULT_CALIBRATION`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L229-L237)。报告中的 `estimate.predicted_s` 等于 `T × 10⁻⁶`。`estimate.kernel_body_s` 是校准前的调度结果，尚未加入从 MIR 推断的额外局部访存开销。
 
 ### 9.3 版如何计算异步流水线的等待时间
 
 以包含 Tensor 指令的内核为例。初始延迟比例取决于每个活跃 MP 的驻留 warp 数。满足条件的多级异步流水线会按深度缩小该比例，剔除异步管理指令对应的额外同步开销。将此时的比例记为 `U0`。
 
-当 MCC 确认存在 Tensor 指令，并且标量引擎时间没有超过 Tensor 和 SFU 时间的最大值时，[模型](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L172-L225)按以下步骤修正 `U`。
+当 MCC 确认存在 Tensor 指令，并且标量引擎时间没有超过 Tensor 和 SFU 时间的最大值时，[模型](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L172-L225)按以下步骤修正 `U`。
 
 ```text
 B = max(B, L)                  仅异步拷贝时应用
@@ -60,7 +60,7 @@ U = U0 × min(1, E / B)         B > 0 时应用
 
 ### 用相同的 316 个用例比较两版模型
 
-下表比较[旧版 8.4](https://github.com/Rankf/TileSight/blob/37a57b4315ae56169097459589340bd9a6b8652d/docs/s5000_unified_frontend.md#verification-and-progression)和[当前版 9.3](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)的默认预测。两版都用 187 个固定用例拟合，另用 129 个新输入形状检验泛化能力。表中只比较两版均能评估的用例，排除新增覆盖对结果的影响。
+下表比较[旧版 8.4](https://github.com/Rankf/Tilelang_musa/blob/37a57b4315ae56169097459589340bd9a6b8652d/docs/s5000_unified_frontend.md#verification-and-progression)和[当前版 9.3](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)的默认预测。两版都用 187 个固定用例拟合，另用 129 个新输入形状检验泛化能力。表中只比较两版均能评估的用例，排除新增覆盖对结果的影响。
 
 | 用例 | 旧版几何平均误差 | 当前几何平均误差 | 旧版误差低于 20% | 当前误差低于 20% |
 | --- | ---: | ---: | ---: | ---: |
@@ -71,7 +71,7 @@ U = U0 × min(1, E / B)         B > 0 时应用
 
 ### 新增的 5 个 FP64 用例
 
-旧配置缺少 FP64 吞吐，无法评估下列用例。默认配置采用[卡 6 实测的 12.306 TFLOP/s](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#card-6-qualification-2026-12-13)。5 例均通过启动配置核对，沿用 9.3 版的七个参数。下表列出默认模型的预测，负值表示耗时低估。
+旧配置缺少 FP64 吞吐，无法评估下列用例。默认配置采用[卡 6 实测的 12.306 TFLOP/s](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#card-6-qualification-2026-12-13)。5 例均通过启动配置核对，沿用 9.3 版的七个参数。下表列出默认模型的预测，负值表示耗时低估。
 
 | 用例 | 分组 | 实测（µs） | 预测（µs） | 相对误差 |
 | --- | --- | ---: | ---: | ---: |
@@ -83,7 +83,7 @@ U = U0 × min(1, E / B)         B > 0 时应用
 
 ### 全部可评估用例
 
-376 个用例中，189 个固定用例和 132 个新形状可以与实测结果比较。其余 16 个固定用例和 39 个新形状因符号未绑定、多内核操作、启动配置不匹配或其他前端及构建限制而排除，详见[分类统计](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)。
+376 个用例中，189 个固定用例和 132 个新形状可以与实测结果比较。其余 16 个固定用例和 39 个新形状因符号未绑定、多内核操作、启动配置不匹配或其他前端及构建限制而排除，详见[分类统计](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)。
 
 默认预测使用固定的七个参数。16 折留一算子族验证时，每折只用其余族的固定用例拟合，再预测留出族的固定用例和新形状。两种评估都不使用新形状的实测耗时拟合参数。
 
@@ -102,15 +102,14 @@ U = U0 × min(1, E / B)         B > 0 时应用
 
 ## 准备 checkout
 
-从 Tilelang_musa 仓库根目录运行以下命令。需要 Git、NumPy（`numpy`）、SciPy（`scipy`）及带 MUSA SDK 的 TileLang-MUSA Python 环境。独立检出 [Rankf/TileSight 的固定提交](https://github.com/Rankf/TileSight/tree/9739de616aef2b4a9f93851195ae6b128492bf07)，并保留 Git 元数据。
+从 Tilelang_musa 仓库根目录运行。使用已配好 TileLang-MUSA 和 MUSA SDK 的 Python 环境，确保可运行 Git，并保留本仓库的 `.git`。分析入口校验内置源码树和工作区状态。若此前设置过 `MUSA_TILESIGHT_ROOT`，请清除旧路径。
 
 ```bash
-git clone https://github.com/Rankf/TileSight.git ../TileSight
-git -C ../TileSight checkout --detach 9739de616aef2b4a9f93851195ae6b128492bf07
-export MUSA_TILESIGHT_ROOT="$(realpath ../TileSight)"
+unset MUSA_TILESIGHT_ROOT
+python -m pip install -e ./TileSight
 ```
 
-入口核对提交和源码目录。若当前 Python 进程已加载仓库内置的旧 TileSight，请在新进程运行。内置 DeepStack 入口继续独立使用。
+如进程中已载入旧版 DeepStack 的 TileSight，请另开进程。高级用法见[采集与对照分析](../../TileSight/tilesight/tilelang/s5000_evidence.md)和 [MCU 诊断](../../TileSight/docs/s5000_joint_mcu.md)。
 
 ## CLI 和 Python
 
@@ -128,7 +127,7 @@ def add_one(A: T.Tensor((4096,), "float32"), B: T.Tensor((4096,), "float32")):
 
 ```bash
 python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
-  --tilesight-root "$MUSA_TILESIGHT_ROOT" --output /tmp/s5000-report.json
+  --output /tmp/s5000-report.json
 python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
   --no-mcc --output /tmp/s5000-tir.json
 ```
@@ -151,10 +150,9 @@ report = analyze_s5000_unified("/tmp/s5000-kernel.py:add_one", use_mcc=False)
 ```bash
 docker run --rm --network none --runtime runc --user "$(id -u):$(id -g)" \
   -e USER=tilesight -e HOME=/tmp -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
-  -e PYTHONDONTWRITEBYTECODE=1 -e MUSA_TILESIGHT_ROOT=/tilesight \
-  -e MUSA_SAMPLING_TILESIGHT_ROOT=/tilesight \
+  -e PYTHONDONTWRITEBYTECODE=1 \
   -v /usr/bin/git:/usr/bin/git:ro -v "$PWD:/repo:ro" \
-  -v "$MUSA_TILESIGHT_ROOT:/tilesight:ro" -w /repo --entrypoint bash \
+  -w /repo --entrypoint bash \
   tilelang-debugger:s5000-0.1.12-musa.5-tileops-e7eba93 \
   -c '/opt/tileops-ci-v012/bin/python3 -m unittest discover -s tests -p "test_*s5000_unified.py" -v &&
       /opt/tileops-ci-v012/bin/python3 -m unittest discover -s tests -p test_musa_sampling.py -v'

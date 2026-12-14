@@ -39,7 +39,7 @@ flowchart TD
          + 阻塞同步开销 + 线程块派发开销
 ```
 
-[完整公式、七个参数和计算示例](docs/tilesight_s5000/unified_s5000.md#耗时预测公式)与 [TileSight 9739de6 的实现](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L55-L66)对应。
+[完整公式、七个参数和计算示例](docs/tilesight_s5000/unified_s5000.md#耗时预测公式)与 [内置 TileSight 的实现](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L55-L66)对应。
 
 ### 如何用报告优化算子
 
@@ -63,7 +63,18 @@ flowchart TD
 
 ## 运行一次预测
 
-先按[环境准备说明](docs/tilesight_s5000/unified_s5000.md#准备-checkout)检出指定版本的 TileSight，设置 `MUSA_TILESIGHT_ROOT`，再保存[示例算子](docs/tilesight_s5000/unified_s5000.md#cli-和-python)。从本仓库根目录运行以下命令。
+[TileSight](TileSight/) 随本仓库发布，统一分析和 TopK、TopP 采样默认加载该目录。请保留本仓库的 Git 元数据。旧版 DeepStack 的使用方式不变。
+
+```bash
+git clone https://github.com/Rankf/Tilelang_musa.git
+cd Tilelang_musa
+python -m pip install -e ./TileSight
+```
+
+[采集与对照分析](TileSight/tilesight/tilelang/s5000_evidence.md)支持 MCU 联合预测和可选的 `--step J-D-sustained`。该选项用于对照实验，默认静态参数保持不变。
+
+
+先按[环境准备说明](docs/tilesight_s5000/unified_s5000.md#准备-checkout)准备仓库内置的 TileSight 环境，再保存[示例算子](docs/tilesight_s5000/unified_s5000.md#cli-和-python)。从本仓库根目录运行以下命令。
 
 ```bash
 python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
@@ -76,7 +87,7 @@ python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
 
 ## S5000 硬件参数与模型校准
 
-默认入口使用 [`S5000.set_to_microbench()`](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/arch/s5000.py)。下表对比同一版本的标称配置和默认配置。硬件配置决定带宽、吞吐和驻留上限。模型随后用七个共享参数校准调度结果。上一版统一入口已经使用 1.75 GHz 核心频率和相同的带宽利用率，这次在默认硬件配置中补充了 FP64 吞吐。
+默认入口使用 [`S5000.set_to_microbench()`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/arch/s5000.py)。下表对比同一版本的标称配置和默认配置。硬件配置决定带宽、吞吐和驻留上限。模型随后用七个共享参数校准调度结果。上一版统一入口已经使用 1.75 GHz 核心频率和相同的带宽利用率，这次在默认硬件配置中补充了 FP64 吞吐。
 
 | 参数 | 标称配置 `set_to_spec` | 默认配置 `set_to_microbench` |
 | --- | ---: | ---: |
@@ -91,11 +102,11 @@ python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
 
 默认配置按 1,600 GB/s × 0.876 计算 DDR 带宽，得到 1,401.6 GB/s。L2 带宽按 7,168 GB/s × 0.342 计算，得到 2,451.456 GB/s。215.04 TFLOP/s 是 FP16 模型沿用的速率，乘以计算利用率后为 153.4 TFLOP/s。
 
-两种配置均使用 60 个 MP、60 MiB L2，每个 MP 最多使用 192 KiB 共享内存。每个 MP 有 131,072 个 32 位物理寄存器，计算驻留时使用的有效 Temp 寄存器预算为 122,880 个。[硬件参数来源与驻留校验](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#hardware-and-compiler-provenance)
+两种配置均使用 60 个 MP、60 MiB L2，每个 MP 最多使用 192 KiB 共享内存。每个 MP 有 131,072 个 32 位物理寄存器，计算驻留时使用的有效 Temp 寄存器预算为 122,880 个。[硬件参数来源与驻留校验](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#hardware-and-compiler-provenance)
 
 ### 七个校准参数的新旧版本对比
 
-[旧版 `37a57b4`](https://github.com/Rankf/TileSight/blob/37a57b4315ae56169097459589340bd9a6b8652d/tilesight/tilelang/s5000_chip.py#L193-L201) 和[当前版 `9739de6`](https://github.com/Rankf/TileSight/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L229-L237) 都使用 187 个固定用例拟合。9.3 版调整了异步流水线的延迟计算，并重新拟合参数。随后增加 FP64 支持时沿用这组参数。
+[旧版 `37a57b4`](https://github.com/Rankf/Tilelang_musa/blob/37a57b4315ae56169097459589340bd9a6b8652d/tilesight/tilelang/s5000_chip.py#L193-L201) 和[当前版 `9739de6`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L229-L237) 都使用 187 个固定用例拟合。9.3 版调整了异步流水线的延迟计算，并重新拟合参数。随后增加 FP64 支持时沿用这组参数。
 
 | 符号 | 含义 | 旧版 8.4 | 当前 9.3 |
 | --- | --- | ---: | ---: |
@@ -113,7 +124,7 @@ python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
 
 ## 原有工具与校准记录
 
-以下保留内置 DeepStack、`analyze_op.py`、硬件测量和 S4000 适配资料。通用 S5000 入口使用[单独检出的 TileSight](scripts/tilesight_checkout.py)。原有目录与交接说明见 [2026 年 9 月项目结构](docs/tilesight_s5000/current/00_project_map_20260928.md)。
+以下保留内置 DeepStack、`analyze_op.py`、硬件测量和 S4000 适配资料。通用 S5000 入口使用[仓库内置的 TileSight](scripts/tilesight_checkout.py)。原有目录与交接说明见 [2026 年 9 月项目结构](docs/tilesight_s5000/current/00_project_map_20260928.md)。
 
 ## 一、项目结构
 
@@ -122,7 +133,7 @@ Tilelang_musa/
 ├── calibration_docs/          # 校准文档（P0~P7 共 30 篇）
 ├── scripts/                   # 统一分析入口、校准与验证脚本
 │   ├── analyze_s5000_unified.py # 通用 S5000 分析入口
-│   ├── tilesight_checkout.py  # 校验外部 TileSight 版本
+│   ├── tilesight_checkout.py  # 校验内置 TileSight 源码
 │   ├── p0_*.sh                # 环境审计
 │   ├── p1_*.sh                # 测量基础设施
 │   ├── p2_*.sh/.py            # 计算性能测试
