@@ -446,3 +446,12 @@ def inject_mir(program, facts, warp_size, *, lane_loops=(), component_bindings=(
     if outside:
         body = Sequence((body, *outside))
     return replace(program, launches=(replace(launch, body=body),))
+
+
+def operation_facts(items):
+    """Associate emitted sites with semantic IR facts before anonymization."""
+    for item in items:
+        if isinstance(item, LoopN):
+            yield from operation_facts(item.prologue + item.body + item.epilogue)
+        else:
+            yield item.name, item

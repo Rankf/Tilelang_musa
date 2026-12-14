@@ -46,6 +46,7 @@ class S5000(Arch):
         self.sfu_flops = chip_cycles * self.sfu_cores_per_sm
 
     def set_to_spec(self):
+        self.sustained_tensor_rates = {}
         self.fp64_cuda_core_flops = None  # No nominal-clock measurement.
         self._compute_at(1.5e9)
         self.ddr_bandwidth = 1600e9
@@ -73,3 +74,16 @@ class S5000(Arch):
     def get_tensor_core_minimum_ptx(self, bytes=2):
         """Return the MP31 instruction shape through TileSight's shape API."""
         return (16, 8, {4: 4, 2: 8, 1: 16, 0.5: 32}[bytes])
+
+    def set_to_phase_experiment(self, tensor_tflops=431.0864):
+        """Fixed-order sensitivity on the microbench schedule, no FP8/INT8 change.
+
+        Card 6 AB measured 431.0864 (half) and 431.5432 (bfloat).
+        Use the lower common reference for this experiment.
+        """
+        import math
+        self.set_to_microbench()
+        if not math.isfinite(tensor_tflops) or tensor_tflops <= 0:
+            raise ValueError("expected a positive sustained rate")
+        self.sustained_tensor_rates = dict.fromkeys(("fp16", "bf16"), tensor_tflops * 1e12)
+        return self

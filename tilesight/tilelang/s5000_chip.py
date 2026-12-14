@@ -53,6 +53,8 @@ class S5000ChipCalibration:
                 raise ValueError(f"{field.name} must be in [{low}, {high}]")
 
     def predict_us(self, work: S5000InnerWork) -> float:
+        if isinstance(work, PhaseWork):
+            return work.compose(self)
         # Only calibrate the resource service visible inside the scheduled
         # body. L2 and DDR form one overlapping path and spills enter at L2.
         original = max(work.ddr_us, work.l2_us, work.compute_us)
@@ -81,7 +83,7 @@ def _compute_services(priced, launch, arch):
     return services
 
 
-def inner_work_from_profile(profile, arch) -> S5000InnerWork:
+def inner_work_from_profile(profile, arch, *, services=None) -> S5000InnerWork:
     estimate = profile.estimate
     if profile.status != "complete" or estimate is None:
         raise ValueError("a complete unified profile is required")
@@ -91,7 +93,8 @@ def inner_work_from_profile(profile, arch) -> S5000InnerWork:
     ctas = launch.physical_ctas
     active = min(ctas, arch.sm_count)
     waves = math.ceil(ctas / (arch.sm_count * residency))
-    services = _compute_services(priced, launch, arch)
+    if services is None:
+        services = _compute_services(priced, launch, arch)
     traffic = launch.traffic_total
     ddr = (traffic.ddr_read_bytes + traffic.ddr_write_bytes) / (arch.ddr_bandwidth * arch.ddr_max_util) * 1e6
     l2_rate = arch.l2_bandwidth * arch.l2_max_util
@@ -206,9 +209,9 @@ def tensor_exposure(work: S5000InnerWork, *, asynchronous: bool,
     return replace(work, body_us=body, underfill=work.underfill * fraction)
 
 
-def static_work_from_profile(profile, launch, arch) -> S5000InnerWork:
+def static_work_from_profile(profile, launch, arch, *, services=None) -> S5000InnerWork:
     """Apply private traffic and async overlap to the scheduled body."""
-    work = inner_work_from_profile(profile, arch)
+    work = inner_work_from_profile(profile, arch, services=services)
     facts = profile.compiler_facts
     if facts is None:
         return work
@@ -217,7 +220,8 @@ def static_work_from_profile(profile, launch, arch) -> S5000InnerWork:
     if not (facts.instruction_family_counts or {}).get("tensor"):
         return work
     priced = profile.estimate.shared or profile.estimate.single
-    services = _compute_services(priced, priced.launches["main"], arch)
+    if services is None:
+        services = _compute_services(priced, priced.launches["main"], arch)
     asynchronous = bool(set(profile.capture.device.mechanisms) & {"tme", "tma", "cp_async"})
     return tensor_exposure(
         work, asynchronous=asynchronous,
@@ -238,3 +242,22 @@ DEFAULT_CALIBRATION = S5000ChipCalibration(
 
 # Compatibility for callers of the Task 6 opt-in study.
 S5000InnerCalibration = S5000ChipCalibration
+
+
+@dataclass(frozen=True)
+class PhaseWork(S5000InnerWork):
+    """Fixed-order continuous service envelope, in microseconds."""
+    sustained_us: float
+    scalar_us: float
+    sfu_us: float
+    serialized_us: float
+    wait_budget_us: float
+
+    def compose(self, cal):
+        resource = max(self.sustained_us, self.scalar_us / cal.compute_util_scale,
+                       self.sfu_us / cal.compute_util_scale, self.ddr_us / cal.ddr_rw_util_scale,
+                       self.l2_us + self.local_l2_us * cal.local_spill_l2_multiplier)
+        wait = self.wait_budget_us * cal.low_occupancy_latency_factor
+        return (cal.kernel_launch_us + self.serialized_us + resource + wait
+                + self.barrier_wave_sites * cal.barrier_sync_us_per_wave_site
+                + self.ctas_per_active_mp * cal.cta_dispatch_ns / 1000)

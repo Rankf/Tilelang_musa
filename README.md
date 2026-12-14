@@ -9,7 +9,7 @@ time on the CPU. CUDA and HIP probes measure the target GPU separately.
 Python 3.10+ is required. Modeling examples run on the CPU.
 
 ```bash
-git clone https://github.com/tile-ai/TileSight.git
+git clone https://github.com/Rankf/TileSight.git
 cd TileSight
 python -m pip install -e .
 ```
@@ -54,6 +54,13 @@ python -m pip install tilelang==0.1.14
 python -m tilesight.tilelang examples/tilelang/kernels/gemm.py:build_kernel --target sm_90a \
   --factory-args '{"m": 8192, "n": 8192, "k": 8192}' --output gemm.json --report-dir gemm-report
 ```
+
+## Analyze S5000 kernels
+
+Start with the [MP31 frontend](docs/s5000_unified_frontend.md).
+The [evidence command](tilesight/tilelang/s5000_evidence.md) compares saved
+TileOp sessions and [MCU counters](docs/s5000_joint_mcu.md) with a static
+profile. Joint estimates are opt-in and leave the static defaults unchanged.
 
 The [GPU measurement guide](micro_benchmark/README.md) covers NVIDIA SM and AMD
 gfx selection, DRAM concurrency scans and optional communication tests.

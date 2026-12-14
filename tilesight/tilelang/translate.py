@@ -196,6 +196,7 @@ class Op:
     ring: Optional[Tuple[str, int]] = None  # ("read"|"write", slot offset c) of a ring access inside a loop
     window: int = 0
     barrier: Optional[Tuple[str, int]] = None  # ("arrive"|"sync", named barrier id) between roles
+    atomic_space: str = ""
 
 
 class CtaTrips:
@@ -1285,7 +1286,9 @@ class _Walker:
                        "tl.atomic_min_elem_op": tirx.Min}[name]
             value = combine(old, call.args[1])
             self.notes.append("atomic_rmw: prices per-lane read, scalar work and write; contention is unmodeled")
+            start = len(out)
             self._store(tirx.BufferStore(old.buffer, value, old.indices), actor, out)
+            self._mark_atomic(out[start:], old.buffer)
         elif name == "tl.tileop.atomicadd":
             self._tile_atomic_add(call, actor, out)
         elif name == "tl.tileop.cumsum":
@@ -1315,6 +1318,11 @@ class _Walker:
         else:
             raise Refusal("OPERATION_UNSUPPORTED", "no translation for call %s" % name)
 
+    def _mark_atomic(self, entries, buffer):
+        for _, op in entries:
+            if isinstance(op, Op):
+                op.atomic_space = self._scope(buffer)
+
     def _tile_atomic_add(self, call: Any, actor: Any, out: List[Any]) -> None:
         source, target = (self._region(arg) for arg in call.args[:2])
         if self._scope(source.buffer) == "global" or self._scope(target.buffer) != "global":
@@ -1329,6 +1337,7 @@ class _Walker:
                        output=updated.name, ops=(("add", 1.0, "cuda"),), ring=ring)),
             (actor, Op("store", self._unique("atomic_write"), src=updated.name, dst=view, engine="ldst")),
         ])
+        self._mark_atomic(out[-3:], target.buffer)
         self.notes.append("atomic_rmw: prices a global read, add and write; contention is unmodeled")
 
     def _prefix_scan(self, call: Any, actor: Any, out: List[Any]) -> None:
@@ -1733,11 +1742,13 @@ class _Walker:
                 raise Refusal("MATH_CALL_UNSUPPORTED", "returning atomic add requires a buffer element")
             saved = tirx.decl_buffer((1,), old.dtype, name=self._unique("atomic_result"), scope="local.var")
             self.data_vars.add(saved.data)
+            start = len(out)
             self._elementwise(tirx.BufferStore(saved, old, [0]), old, lanes, actor, out)
             previous = tirx.BufferLoad(saved, [0])
             update = tirx.Add(previous, atom.args[1])
             self._elementwise(tirx.BufferStore(old.buffer, update, old.indices), update, lanes, actor, out,
                               atomic_write=True)
+            self._mark_atomic(out[start:], old.buffer)
             value = tirx.stmt_functor.ir_transform(tirx.Evaluate(value),
                 lambda node: previous if node.same_as(atom) else None, None, ["tirx.Call"]).value
             self.notes.append("atomic_rmw: retains the pre-update value and prices read, add and write; contention is unmodeled")

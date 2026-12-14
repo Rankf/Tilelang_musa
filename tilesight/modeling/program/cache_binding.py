@@ -847,3 +847,79 @@ __all__ = [
     "AccessTraffic", "CacheBindingError", "CacheView", "GroupCacheView", "access_id_for",
     "build_cache_view", "cache_problem_for", "executed_sites", "on_chip_traffic",
 ]
+
+
+def mp31_window(projection, grid_rank, slots, tile_bytes, capacity, *, budget=250_000):
+    """Cold wave, lockstep CTA, fully associative reuse of projected tiles.
+
+    Positive axes participate in the address. A negative axis repeats the
+    inner rectangle. Count distinct CTA coordinates per wave, then multiply
+    by the distinct inner period, never by the number of repeated traversals.
+    Crossing wave boundaries starts a new cold window. Return None when a
+    repeated period cannot be certified to fit its assigned capacity.
+    """
+    if not projection or not 0 < grid_rank <= len(projection) or not all(projection):
+        return None
+    if slots <= 0 or tile_bytes <= 0 or capacity <= 0:
+        return None
+    grid, loops = projection[:grid_rank], projection[grid_rank:]
+    total = math.prod(map(abs, grid))
+    trips = math.prod(map(abs, loops))
+    inner = math.prod(n for n in loops if n > 0)
+    unique = math.prod(n for n in grid if n > 0) * inner
+    # Reuse distance for a projected-away loop is bounded by all retained
+    # tiles nested inside that loop, across simultaneously resident CTAs.
+    period = 1
+    for n in reversed(loops):
+        if n > 0:
+            period *= n
+        elif n < -1 and period * min(slots, total) * tile_bytes > capacity:
+            return None
+    if min(slots, total) * tile_bytes > capacity:
+        return None
+    if all(n >= -1 for n in grid):
+        touches = total
+    else:
+        # Leading broadcast dimensions repeat the same linear address period.
+        start = next((i for i, n in enumerate(grid) if n > 1), len(grid))
+        cycle = math.prod(map(abs, grid[start:]))
+        waves, tail = divmod(total, slots)
+        repeat = cycle // math.gcd(cycle, slots)
+        if min(waves, repeat) * slots + tail > budget:
+            return None
+
+        def distinct(offset, size):
+            identities = set()
+            for index in range(offset, offset + min(size, cycle)):
+                key = []
+                for n in reversed(grid[start:]):
+                    index, digit = divmod(index, abs(n))
+                    if n > 0:
+                        key.append(digit)
+                identities.add(tuple(key))
+            return len(identities)
+
+        counts = [distinct(i * slots, slots) for i in range(min(waves, repeat))]
+        periods, remainder = divmod(waves, repeat)
+        touches = sum(counts) * periods + sum(counts[:remainder]) + distinct(waves * slots, tail)
+    requests = total * trips
+    fetches = touches * inner
+    if not unique <= fetches <= requests:
+        raise ValueError("invalid projected reuse interval")
+    return dict(requests=requests, first=unique, refetch=fetches - unique, reused=requests - fetches,
+                l2_bytes=requests * tile_bytes, next_bytes=fetches * tile_bytes)
+
+
+def mp31_sectors(offsets, width, sector=32):
+    """One vector instruction, byte addresses after masking. None means indirect."""
+    if width <= 0 or sector <= 0:
+        raise ValueError("invalid sector geometry")
+    known = set()
+    missing = 0
+    for offset in offsets:
+        if offset is None:
+            missing += 1
+        else:
+            known.update(range(offset // sector, (offset + width - 1) // sector + 1))
+    return (max(len(known), math.ceil(width / sector) if missing else 0),
+            len(known) + missing * math.ceil((width + sector - 1) / sector))

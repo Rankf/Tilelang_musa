@@ -85,3 +85,16 @@ def estimate(build: Callable[[int], Any], arch_obj: Any, residency: int, *, cont
     return Estimate(spatial.kernel_body_s, shared.launches["main"].kernel_body_s, residency,
                     "resident_group_resource_bound_nonconstructive", single, shared,
                     tuple(sorted(per_unit.items())), effective)
+
+
+def priced_groups(estimate, arch):
+    """Yield disjoint service charges in scheduler order, including tail slots."""
+    priced = estimate.shared or estimate.single
+    launch = priced.launches["main"]
+    active = min(launch.physical_ctas, arch.sm_count)
+    tail = (max(1, min(arch.sm_count, launch.tail_work_units))
+            if launch.spatial_scope == "list_schedule_tail_active_sms" else active)
+    for result in priced.ops.values():
+        for group in result.cost_groups:
+            slots = (tail if group.key.wave_kind == "tail" else active) * launch.residency
+            yield result, group, slots
