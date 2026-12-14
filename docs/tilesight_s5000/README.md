@@ -1,6 +1,19 @@
-# S5000 TileSight 当前统一说明
+# S5000 TileSight 文档
 
-更新日期：2026-09-28
+分析 TileLang-MUSA 算子时，优先使用[统一 CPU 分析入口](unified_s5000.md)。同一套 S5000 参数适用于前端支持的算子和输入形状，无需逐个算子采集 GPU 计数器。
+
+- [分析流程与架构图](../../README.md#统一分析流程)
+- [9.3 版耗时公式、七个参数与异步流水线示例](unified_s5000.md#耗时预测公式)
+- [默认模型与留一算子族验证结果](unified_s5000.md#验证结果)
+- [环境准备](unified_s5000.md#准备-checkout)和 [CLI、Python 调用示例](unified_s5000.md#cli-和-python)
+- [TopK、TopP、TopKTopP 采样入口](musa_sampling.md)
+
+---
+
+## DeepStack 与运行时验证记录（2026-09-28）
+
+以下保留当时的工作目录、公式和验证结论。文中的“当前”指 2026 年 9 月的版本。
+
 工作目录：`/root/iie/ruankefan/Tilelang_musa`
 
 ## 1. 当前目标
