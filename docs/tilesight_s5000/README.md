@@ -4,7 +4,8 @@
 
 - [分析流程与架构图](../../README.md#统一分析流程)
 - [9.3 版耗时公式、七个参数与异步流水线示例](unified_s5000.md#耗时预测公式)
-- [默认模型与留一算子族验证结果](unified_s5000.md#验证结果)
+- [硬件参数和新旧版本校准系数](../../README.md#s5000-硬件参数与模型校准)
+- [新增 FP64 用例](unified_s5000.md#新增的-5-个-fp64-用例)和[默认模型与留一算子族验证结果](unified_s5000.md#验证结果)
 - [环境准备](unified_s5000.md#准备-checkout)和 [CLI、Python 调用示例](unified_s5000.md#cli-和-python)
 - [TopK、TopP、TopKTopP 采样入口](musa_sampling.md)
 
