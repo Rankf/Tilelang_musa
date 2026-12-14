@@ -41,7 +41,7 @@ python examples/flashmla_decode.py --num-splits 4
 ```
 
 The [sampling model guide](examples/sampling.md) covers TopK and TopP dispatch,
-native wave analysis, and the S5000 calibration.
+native wave analysis, and the S5000 calibration. The [sampling phase example](examples/sampling/README.md) shows how to replay and refit TopK and TopP cost profiles on the CPU.
 
 ## Model a TileLang kernel
 
