@@ -1,16 +1,12 @@
-# S5000 通用 TileLang CPU 分析
+# S5000 静态分析
 
-通用入口根据 TileLang-MUSA 的 `PrimFunc` 和编译信息生成 `tilesight.Program`，并通过外部 TileSight 的 S5000 模型估算时延与瓶颈。算子使用的 TIR 操作和输入形状需要在前端支持范围内。默认使用离线 MCC 获取寄存器、共享内存等编译信息，`--no-mcc` 只使用 TIR 和 launch 信息。CPU 分析无需启动 GPU kernel。
-
-[采样入口](musa_sampling.md)覆盖默认 TopK、TopP 和 TopKTopP 路径，从 shape、dtype 和已知阈值推导 dispatch，无需 TIR 降级。两个入口推荐使用同一外部提交。采样入口继续使用原有 DeepStack S5000 架构注入。
+按[快速开始](../../README.md)准备环境。统一入口把 TileLang-MUSA 的 PrimFunc 转换为调度模型，默认用离线 MCC 读取寄存器和共享内存等编译信息。静态分析无需启动 GPU。对未绑定的符号、无法支持的算子或输入形状，先检查报告中的拒绝原因。
 
 ## 耗时预测公式
 
-通用入口默认加载[内置 TileSight](../../TileSight/)，导入版本为 `a56c6f3`。下文保留 9.3 版静态模型的验证数据。默认的 9.3 版先模拟线程块调度，再按资源利用率修正执行时间。**本次调整的是 L2 时间下限和低占用率下额外计入的延迟。七个参数仍由所有算子共享。**
-
 ### 从调度结果计算耗时
 
-下式对应 [`S5000ChipCalibration.predict_us`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L55-L66)。除派发参数 `j` 使用纳秒外，时间均使用微秒。
+下式对应 [`S5000ChipCalibration.predict_us`](../../TileSight/tilesight/tilelang/s5000_chip.py#L55-L66)。除派发参数 `j` 使用纳秒外，时间均使用微秒。
 
 ```text
 C = max(CUDA, Tensor, SFU)
@@ -25,23 +21,23 @@ T = a + X × (1 + u × U) + h × H + j × N / 1000
 - `Q` 是循环内重复访问私有内存对应的 L2 时间。MCC 提供足够信息时，模型把一次性和循环内的基础流量计入 `L`，只对循环项追加 `q × Q`。
 - `U` 表示低占用率导致的延迟有多大比例需要额外计入。`H` 是按驻留波次累计的阻塞同步点数，`N` 是每个活跃 MP 平均派发的线程块数。
 
-| 符号 | 含义 | 旧版 8.4 | 当前 9.3 |
-| --- | --- | ---: | ---: |
-| `a` | 固定启动开销（µs） | 9.2008 | 8.7898 |
-| `d` | DDR 读写效率系数 | 0.8975 | 0.8831 |
-| `c` | 计算效率系数 | 0.6838 | 0.6834 |
-| `h` | 每波每个同步点的开销（µs） | 0.1500 | 0.1500 |
-| `q` | 循环内私有访存的额外 L2 开销系数 | 2.0917 | 2.0936 |
-| `u` | 低占用率下的延迟系数 | 2.3322 | 3.0000 |
-| `j` | 每个线程块的派发开销（ns） | 30.6618 | 28.3809 |
+| 符号 | 含义 | 参数值 |
+| --- | --- | ---: |
+| `a` | 固定启动开销（µs） | 8.7898 |
+| `d` | DDR 读写效率系数 | 0.8831 |
+| `c` | 计算效率系数 | 0.6834 |
+| `h` | 每波每个同步点的开销（µs） | 0.1500 |
+| `q` | 循环内私有访存的额外 L2 开销系数 | 2.0936 |
+| `u` | 低占用率下的延迟系数 | 3.0000 |
+| `j` | 每个线程块的派发开销（ns） | 28.3809 |
 
-[硬件配置与参数来源](../../README.md#s5000-硬件参数与模型校准)。表中数值保留四位小数。精确值见 [`DEFAULT_CALIBRATION`](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L229-L237)。报告中的 `estimate.predicted_s` 等于 `T × 10⁻⁶`。`estimate.kernel_body_s` 是校准前的调度结果，尚未加入从 MIR 推断的额外局部访存开销。
+表中数值保留四位小数。精确值见 [`DEFAULT_CALIBRATION`](../../TileSight/tilesight/tilelang/s5000_chip.py#L229-L237)。报告中的 `estimate.predicted_s` 等于 `T × 10⁻⁶`。`estimate.kernel_body_s` 是校准前的调度结果，尚未加入从 MIR 推断的额外局部访存开销。
 
-### 9.3 版如何计算异步流水线的等待时间
+### 如何计算异步流水线的等待时间
 
 以包含 Tensor 指令的内核为例。初始延迟比例取决于每个活跃 MP 的驻留 warp 数。满足条件的多级异步流水线会按深度缩小该比例，剔除异步管理指令对应的额外同步开销。将此时的比例记为 `U0`。
 
-当 MCC 确认存在 Tensor 指令，并且标量引擎时间没有超过 Tensor 和 SFU 时间的最大值时，[模型](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/tilesight/tilelang/s5000_chip.py#L172-L225)按以下步骤修正 `U`。
+当 MCC 确认存在 Tensor 指令，并且标量引擎时间没有超过 Tensor 和 SFU 时间的最大值时，[模型](../../TileSight/tilesight/tilelang/s5000_chip.py#L172-L225)按以下步骤修正 `U`。
 
 ```text
 B = max(B, L)                  仅异步拷贝时应用
@@ -56,60 +52,21 @@ U = U0 × min(1, E / B)         B > 0 时应用
 
 标量引擎占主导或 `B ≤ 0` 时保留 `U0`。缺少 Tensor 指令证据时跳过这一步。使用 `--no-mcc` 时没有 MCC 提供的指令、寄存器和私有访存信息，结果可能与默认路径不同。
 
-## 验证结果
+## 验证范围
 
-### 用相同的 316 个用例比较两版模型
-
-下表比较[旧版 8.4](https://github.com/Rankf/Tilelang_musa/blob/37a57b4315ae56169097459589340bd9a6b8652d/docs/s5000_unified_frontend.md#verification-and-progression)和[当前版 9.3](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)的默认预测。两版都用 187 个固定用例拟合，另用 129 个新输入形状检验泛化能力。表中只比较两版均能评估的用例，排除新增覆盖对结果的影响。
-
-| 用例 | 旧版几何平均误差 | 当前几何平均误差 | 旧版误差低于 20% | 当前误差低于 20% |
+| 回放集合 | 可比较 / 总数 | 绝对百分比误差几何平均 | 算术平均 | 误差低于 20% |
 | --- | ---: | ---: | ---: | ---: |
-| 固定用例 | 9.34% | 8.32% | 130 / 187 | 135 / 187 |
-| 新输入形状 | 11.78% | 11.39% | 90 / 129 | 93 / 129 |
+| 固定用例 | 189 / 205 | 8.38% | 18.74% | 136 / 189 |
+| 新输入形状 | 132 / 171 | 11.61% | 20.35% | 94 / 132 |
+| 总计 | 321 / 376 | 9.58% | 19.40% | 230 / 321 |
 
-两组共增加 8 个误差低于 20% 的用例。此次对比同时包含模型和校准系数的变化，不能将改进归因于某一个系数。
+固定集和新形状集沿用既有实测对照范围。42 例被拒绝，另有 13 例虽有预测但不在可比集合中。多阶段算子累加各阶段的最终预测。每例误差按预测值和实测值之差的绝对值除以实测值计算。该表只统计静态预测。
 
-### 新增的 5 个 FP64 用例
+## 联合分析的验证范围
 
-旧配置缺少 FP64 吞吐，无法评估下列用例。默认配置采用[卡 6 实测的 12.306 TFLOP/s](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#card-6-qualification-2026-12-13)。5 例均通过启动配置核对，沿用 9.3 版的七个参数。下表列出默认模型的预测，负值表示耗时低估。
+从固定集抽取的 43 条 MCU 记录中，42 条通过校验。RoPE 的一条记录报告 0 次全局原子访问，但静态分析发现此类操作，缺少独立核验，工具拒绝给出联合估计。42 条中 40 条采用常规估计，1 条保留原子访问保护，1 条采用 Tensor 持续吞吐估计。联合预测的平均绝对百分比误差为 30.86%，20 条低于 20%。该集合包含特意选取的高误差样本，与 321 例静态统计的分母不同。
 
-| 用例 | 分组 | 实测（µs） | 预测（µs） | 相对误差 |
-| --- | --- | ---: | ---: | ---: |
-| `v010-samplingfromprobsfwdkernel-large` | 固定 | 1508.647 | 858.89 | −43.07% |
-| `v010-chainspeculativesamplingfwdkernel-large` | 固定 | 3788.857 | 4015.20 | +5.97% |
-| `v010-samplingfromprobsfwdkernel-large-round2` | 新形状 | 761.843 | 431.90 | −43.31% |
-| `v010-samplingfromprobsfwdkernel-large-round2-route` | 新形状 | 1481.566 | 865.24 | −41.60% |
-| `v010-chainspeculativesamplingfwdkernel-large-round2-route` | 新形状 | 3706.875 | 4046.89 | +9.17% |
-
-### 全部可评估用例
-
-376 个用例中，189 个固定用例和 132 个新形状可以与实测结果比较。其余 16 个固定用例和 39 个新形状因符号未绑定、多内核操作、启动配置不匹配或其他前端及构建限制而排除，详见[分类统计](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/docs/s5000_unified_frontend.md#verification-and-calibration)。
-
-默认预测使用固定的七个参数。16 折留一算子族验证时，每折只用其余族的固定用例拟合，再预测留出族的固定用例和新形状。两种评估都不使用新形状的实测耗时拟合参数。
-
-| 分组 | 默认几何平均误差 | 默认误差低于 20% | 留族几何平均误差 | 留族误差低于 20% |
-| --- | ---: | ---: | ---: | ---: |
-| 固定用例 | 8.38% | 136 / 189 | 9.60% | 132 / 189 |
-| 新输入形状 | 11.60% | 94 / 132 | 11.99% | 92 / 132 |
-| **整体** | **9.58%** | **230 / 321** | **10.52%** | **224 / 321** |
-
-几何平均误差按每个用例的绝对百分比误差计算。合并两组时，以各组用例数为权重计算几何平均。下式使用保留六位小数的分组百分数。
-
-```text
-默认模型  8.376593^(189/321) × 11.596040^(132/321) ≈ 9.58
-留族验证  9.601198^(189/321) × 11.985598^(132/321) ≈ 10.52
-```
-
-## 准备 checkout
-
-从 Tilelang_musa 仓库根目录运行。使用已配好 TileLang-MUSA 和 MUSA SDK 的 Python 环境，确保可运行 Git，并保留本仓库的 `.git`。分析入口校验内置源码树和工作区状态。若此前设置过 `MUSA_TILESIGHT_ROOT`，请清除旧路径。
-
-```bash
-unset MUSA_TILESIGHT_ROOT
-python -m pip install -e ./TileSight
-```
-
-如进程中已载入旧版 DeepStack 的 TileSight，请另开进程。高级用法见[采集与对照分析](../../TileSight/tilesight/tilelang/s5000_evidence.md)和 [MCU 诊断](../../TileSight/docs/s5000_joint_mcu.md)。
+以 `gemm-ws-f16-8192` 为例，独立 MUPTI 计时为 2913.41 µs。静态估计为 7904.58 µs，加入已校验的计数器后自动采用持续吞吐估计，结果为 2836.20 µs，误差 2.65%。重放时需恢复工厂参数及原始编译选项（`--pass-configs @params.json`），否则内核标识可能不一致。
 
 ## CLI 和 Python
 
@@ -126,36 +83,19 @@ def add_one(A: T.Tensor((4096,), "float32"), B: T.Tensor((4096,), "float32")):
 ```
 
 ```bash
-python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
+python scripts/analyze.py /tmp/s5000-kernel.py:add_one \
   --output /tmp/s5000-report.json
-python -m scripts.analyze_s5000_unified /tmp/s5000-kernel.py:add_one \
+python scripts/analyze.py /tmp/s5000-kernel.py:add_one \
   --no-mcc --output /tmp/s5000-tir.json
 ```
 
-`--target`、`--arch` 和 `--arch-profile` 默认分别为 `mp_31`、`S5000`、`set_to_microbench`。工厂参数、特化参数、pass 配置和符号绑定分别使用 `--factory-args`、`--specialization`、`--pass-configs` 和 `--bindings`，接受 JSON 对象或 `@文件`。可用 `--prim-func` 选择模块中的函数，或用 `--report-dir` 输出 HTML、CSV 和 trace。
+`--target`、`--arch` 和 `--arch-profile` 默认分别为 `mp_31`、`S5000`、`set_to_microbench`。工厂参数、特化参数、pass 配置和符号绑定分别使用 `--factory-args`、`--specialization`、`--pass-configs` 和 `--bindings`，接受 JSON 对象或 `@文件`。可用 `--prim-func` 选择模块中的函数，或在 `--output` 之外用 `--report-dir` 输出 HTML、CSV 和 trace。
 
 报告中的 `estimate.predicted_s` 包含芯片模型，`estimate.kernel_body_s` 是模型计算的执行体时延。报告还包含驻留 CTA、MP31 硬件限制、瓶颈诊断和 `tilesight_commit`。MCC 成功时包含 `compiler_facts`。若 MCC 失败但 TIR 分析可完成，报告包含 `compiler_refusal`。退出码 0 表示完成，3 表示模型拒绝并给出 `refusal.code`，2 表示参数、环境或程序错误。
 
 ```python
-from scripts.analyze_s5000_unified import analyze_s5000_unified
+from scripts.analyze import analyze_s5000_unified
 
 report = analyze_s5000_unified("/tmp/s5000-kernel.py:add_one", use_mcc=False)
 # 也可将已构造的 PrimFunc 直接作为第一个参数。
 ```
-
-## CPU-only Docker 验证
-
-使用已安装 Git、TileLang-MUSA、MCC、NumPy 和 SciPy 的 CPU 工具链镜像。以下命令在仓库根目录运行。若使用下列验证镜像的原始版本，可在同为 Ubuntu 22.04 的主机上只读挂载 Git 可执行文件。
-
-```bash
-docker run --rm --network none --runtime runc --user "$(id -u):$(id -g)" \
-  -e USER=tilesight -e HOME=/tmp -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
-  -e PYTHONDONTWRITEBYTECODE=1 \
-  -v /usr/bin/git:/usr/bin/git:ro -v "$PWD:/repo:ro" \
-  -w /repo --entrypoint bash \
-  tilelang-debugger:s5000-0.1.12-musa.5-tileops-e7eba93 \
-  -c '/opt/tileops-ci-v012/bin/python3 -m unittest discover -s tests -p "test_*s5000_unified.py" -v &&
-      /opt/tileops-ci-v012/bin/python3 -m unittest discover -s tests -p test_musa_sampling.py -v'
-```
-
-若要在容器内运行上述 CLI，将 kernel 文件只读挂载到容器路径，并将输出写入 `/tmp` 或单独挂载的可写目录。

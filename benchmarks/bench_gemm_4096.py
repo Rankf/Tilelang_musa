@@ -48,6 +48,3 @@ avg_us = (end - start) / 10 * 1e6
 tflops = 2 * M * N * K / avg_us / 1e6
 print(f"\n实测延迟: {avg_us:.1f} us")
 print(f"实测吞吐: {tflops:.1f} TFLOP/s")
-print(f"\n=== DeepStack 预测 ===")
-print(f"预测延迟: 967.3 us")
-print(f"预测吞吐: 142.09 TFLOP/s")

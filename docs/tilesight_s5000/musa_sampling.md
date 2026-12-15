@@ -21,10 +21,10 @@ TopK 在 MP31 使用 scalar I/O，slots 仍按源码的 16 字节槽位容量计
 
 ## 运行
 
-在本仓库根目录运行。安装 NumPy 和 SciPy，并保留 Git 元数据。采样入口默认加载[内置 TileSight](../../TileSight/)，复用本仓库的 `DeepStack-ae/src/deepstack/mosaic/arch/s5000.py`。
+在仓库根目录运行，安装 NumPy 和 SciPy 并保留 Git 元数据。采样与通用分析共用[内置 TileSight](../../TileSight/)。采样采用微基准硬件配置，寄存器带宽沿用阶段残差拟合时的标称值。
 
 ```bash
-python -m scripts.analyze_musa_sampling topk_topp \
+python scripts/analyze.py topk_topp \
     --batch 72 --vocab 98304 --dtype float32
 ```
 
@@ -32,8 +32,7 @@ python -m scripts.analyze_musa_sampling topk_topp \
 这个例子发出 72 个 CTA，默认每 MP 驻留一个 CTA，一波容纳 60 个 CTA，尾波为 12 个。
 未提供 `k` 时，整数搜索分支标为 `conditional`。`logical_io_us` 是
 按选定尾波策略计算的 I/O 耗时，默认使用尾波活跃 MP 数。
-本入口在独立进程加载新版 TileSight。`analyze_op.py` 继续使用内置 DeepStack
-版本。使用 `--tilesight-root` 时保留该 checkout 的 Git 元数据。
+如需指定源码路径，所选源码必须通过同一版本校验。
 
 ## 用场景证据校准阶段成本
 
@@ -61,14 +60,14 @@ python -m scripts.analyze_musa_sampling topk_topp \
 ```
 
 以 `topk --batch 1 --vocab 57344 --dtype float16 --k 50 --activity <文件>`
-运行，并同样指定 TileSight 路径。TopK 需要匹配 dtype、宽度和分支的编译及
+运行。TopK 需要匹配 dtype、宽度和分支的编译及
 输入场景证据。归档 TopP 和融合 FP32 路径绑定 `p=0.9`，融合常规路径
 还绑定 `k=50` 和 Normal logits。没有场景记录时，报告以
 `calibration.status = activity_required` 标记剩余阶段成本。
 
 校准预测使用 `full_wave_costs` 重算拟合时的分析基线，再加上按整个 launch
 定义的阶段残差，同时报告调用方选定尾波策略下的 I/O 时间。
-参数、公式与范围见 [TileSight 采样校准说明](https://github.com/Rankf/Tilelang_musa/blob/9739de616aef2b4a9f93851195ae6b128492bf07/examples/sampling.md)。
+参数、公式与范围见 [TileSight 采样校准说明](../../TileSight/examples/sampling.md)。
 
 ## CPU 验证与覆盖范围
 
@@ -80,7 +79,3 @@ python -m unittest discover -s tests -p test_musa_sampling.py -v
 [14 个独立留出用例](../../tests/fixtures/sampling/s5000_holdout.json)
 归档的 grid、block 和 kernel 配置，再重算分析基线和预测。14 项均保持
 归档误差低于 20% 的结果。
-
-独立的 205 个 TileOPs 主库固定 case 全量校准回验 MAPE 为 6.41%。
-新形状实测中 171 项通过同路径核对，其中 158 项低于 20%。
-这些是全量验证的统计。这里的 CPU 入口覆盖上述三种采样 mask 路径。

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.analyze_musa_sampling import analyze_sampling_call
+from scripts._sampling import analyze_sampling_call
 from scripts.sampling_dispatch import (
     ARCHITECTURE,
     KERNEL_SOURCE_COMMIT,
@@ -108,7 +108,7 @@ class SamplingAnalysisTests(unittest.TestCase):
         command = [
             sys.executable,
             "-m",
-            "scripts.analyze_musa_sampling",
+            "scripts.analyze",
             dispatch.operator,
             "--batch",
             str(dispatch.batch),

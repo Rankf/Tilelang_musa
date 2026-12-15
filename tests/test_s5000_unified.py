@@ -14,7 +14,6 @@ from scripts.tilesight_checkout import TILESIGHT_COMMIT
 
 
 REPO = Path(__file__).resolve().parents[1]
-LEGACY = REPO / "DeepStack-ae-source" / "src" / "tilesight"
 KERNELS = '''
 from tilelang import language as T
 
@@ -46,6 +45,9 @@ class UnifiedEntryTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.folder = Path(work.name)
+        self.legacy = self.folder / "other"
+        (self.legacy / "tilesight").mkdir(parents=True)
+        (self.legacy / "tilesight" / "__init__.py").touch()
         self.source = self.folder / "kernels.py"
         self.source.write_text(KERNELS, encoding="utf-8")
         self.output = self.folder / "report.json"
@@ -54,7 +56,7 @@ class UnifiedEntryTests(unittest.TestCase):
         self.root = str(REPO / "TileSight")
 
     def invoke(self, entry, *options, root=True):
-        args = [sys.executable, "-m", "scripts.analyze_s5000_unified", entry,
+        args = [sys.executable, "-m", "scripts.analyze", entry,
                 "--output", str(self.output)]
         if root:
             args.extend(("--tilesight-root", self.root))
@@ -103,7 +105,7 @@ class UnifiedEntryTests(unittest.TestCase):
 
     def test_gemm_tir_only_via_environment_with_legacy_on_import_path(self):
         self.env["MUSA_TILESIGHT_ROOT"] = self.root
-        self.env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(LEGACY), self.env.get("PYTHONPATH")]))
+        self.env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(self.legacy), self.env.get("PYTHONPATH")]))
         self.assert_complete(self.cli(f"{self.source}:gemm", "--no-mcc", root=False), False)
 
     def test_mismatched_architecture_refuses_before_source_import(self):
@@ -138,7 +140,7 @@ class UnifiedEntryTests(unittest.TestCase):
         command = '''
 import importlib.util, json, sys
 from pathlib import Path
-from scripts.analyze_s5000_unified import analyze_s5000_unified
+from scripts.analyze import analyze_s5000_unified
 spec = importlib.util.spec_from_file_location("synthetic_s5000_kernel", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
@@ -162,7 +164,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import tilesight as legacy
 assert Path(legacy.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve())
-from scripts.analyze_s5000_unified import analyze_s5000_unified
+from scripts.analyze import analyze_s5000_unified
 try:
     analyze_s5000_unified("missing.py:kernel", tilesight_root=sys.argv[2])
 except ValueError as error:
@@ -171,7 +173,7 @@ else:
     raise AssertionError("Expected a package conflict")
 assert sys.modules["tilesight"] is legacy
 '''
-        result = subprocess.run([sys.executable, "-c", command, str(LEGACY), self.root],
+        result = subprocess.run([sys.executable, "-c", command, str(self.legacy), self.root],
                                 cwd=REPO, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -239,7 +241,7 @@ assert sys.modules["tilesight"] is tilesight
                     with self.subTest(revision=revision, sampling=sampling), patch.object(
                         subprocess, "check_output", side_effect=[f"{root}\n{revision}\n", ""]
                     ):
-                        if revision == TILESIGHT_COMMIT or (sampling and revision != "0" * 40):
+                        if revision == TILESIGHT_COMMIT:
                             self.assertEqual(tilesight_checkout.bind_tilesight(root, sampling=sampling), revision)
                         else:
                             with self.assertRaisesRegex(ValueError, "Expected TileSight"):

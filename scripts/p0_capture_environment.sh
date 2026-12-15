@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/logs/env"
-TILESIGHT_ROOT="${ROOT_DIR}/DeepStack-ae-source/src/tilesight"
+TILESIGHT_ROOT="${ROOT_DIR}/TileSight"
 TILELANG_ROOT="${ROOT_DIR}/tilelang-musa"
 TILELANG_PYTHON="${ROOT_DIR}/.venv-tilelang-musa/bin/python"
 mkdir -p "${OUT_DIR}"
@@ -32,12 +32,12 @@ fi
 sha256sum "${ROOT_DIR}/musa_smoke.mu" "${ROOT_DIR}/musa_smoke" > "${OUT_DIR}/musa_smoke_sha256.txt"
 
 if [ -f "${TILESIGHT_ROOT}/README.md" ]; then
-  git -C "${ROOT_DIR}/DeepStack-ae-source" rev-parse HEAD > "${OUT_DIR}/deepstack_ae_commit.txt" 2>&1
+  git -C "${ROOT_DIR}/TileSight" rev-parse HEAD > "${OUT_DIR}/tilelang_musa_commit_with_tilesight.txt" 2>&1
   sha256sum "${TILESIGHT_ROOT}/README.md" > "${OUT_DIR}/tilesight_readme_sha256.txt"
   find "${TILESIGHT_ROOT}/tilesight" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort > "${OUT_DIR}/tilesight_source_areas.txt"
   env PYTHONPATH="${TILESIGHT_ROOT}" python3 -c 'import tilesight; print("tilesight_path=" + tilesight.__file__)' > "${OUT_DIR}/tilesight_source_import.txt" 2>&1 || true
 else
-  printf 'unavailable\n' > "${OUT_DIR}/deepstack_tilesight_source_status.txt"
+  printf 'unavailable\n' > "${OUT_DIR}/tilesight_source_status.txt"
 fi
 
 mthreads-gmi > "${OUT_DIR}/mthreads-gmi_after.txt" 2>&1

@@ -17,7 +17,7 @@ S5000 上运行
 Enriched trace（trace_enriched.jsonl）
 ```
 
-与顶层 S5000 性能分析工具（硬件实测 + DeepStack/TileSight 预测）互补，提供的是 **Tile 级细粒度时间分解**，而非端到端性能预测。
+与顶层 S5000 性能分析工具（硬件实测 + TileSight 预测）互补，提供的是 **Tile 级细粒度时间分解**，而非端到端性能预测。
 
 ---
 
